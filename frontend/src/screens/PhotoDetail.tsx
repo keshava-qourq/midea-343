@@ -60,6 +60,8 @@ export default function Screen() {
 
   const [liked, setLiked] = React.useState(false);
   const [likes, setLikes] = React.useState(0);
+  const [likeError, setLikeError] = React.useState("");
+  const [liking, setLiking] = React.useState(false);
   const [comments, setComments] = React.useState(COMMENTS);
   const [draft, setDraft] = React.useState("");
   const [fieldError, setFieldError] = React.useState("");
@@ -101,6 +103,7 @@ export default function Screen() {
       }
       setPhoto(data);
       setLikes(data.likesCount ?? 0);
+      setLiked(Boolean(data.likedByMe));
       setImg("loading");
       setAttempt((a) => a + 1);
       setStatus("ready");
@@ -153,11 +156,20 @@ export default function Screen() {
     if (reportFor && !reported[reportFor] && reasonRef.current) reasonRef.current.focus();
   }, [reportFor, reported]);
 
-  const toggleLike = () => {
-    setLiked((v) => {
-      setLikes((n) => (v ? n - 1 : n + 1));
-      return !v;
+  const toggleLike = async () => {
+    if (!photo || liking) return;
+    setLiking(true);
+    setLikeError("");
+    const { data, error } = await api.POST("/photos/{id}/like", {
+      params: { path: { id: photo.id } },
     });
+    setLiking(false);
+    if (error) {
+      setLikeError(error.message ?? "This like could not be saved.");
+      return;
+    }
+    setLiked(data.liked);
+    setLikes(data.likesCount);
   };
 
   const submitComment = (e) => {
@@ -489,6 +501,7 @@ export default function Screen() {
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <Button
               onClick={toggleLike}
+              disabled={liking}
               aria-pressed={liked}
               className="grow sm:grow-0"
               style={{
@@ -503,6 +516,11 @@ export default function Screen() {
               {liked ? "Liked" : "Like"} {likes}
             </Button>
           </div>
+          {likeError ? (
+            <p role="alert" className="mt-2 flex items-center gap-2" style={{ fontSize: 12 }}>
+              <AlertCircle size={14} aria-hidden="true" /> {likeError}
+            </p>
+          ) : null}
 
           <div className="my-5" style={{ borderTop: "1px solid " + LINE }} />
 

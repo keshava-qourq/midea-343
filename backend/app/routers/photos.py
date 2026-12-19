@@ -22,6 +22,7 @@ from app.models import Photo, User
 from app.schemas import (
     CAPTION_MAX_LENGTH,
     ErrorResponse,
+    LikeToggleResponse,
     PhotoDeleteResponse,
     PhotoResponse,
     PhotoUploadResponse,
@@ -29,10 +30,13 @@ from app.schemas import (
 from app.services import (
     PHOTO_STATUS_PROCESSING,
     ensure_photo_owner,
+    has_liked,
+    likes_count,
     load_photo_object,
     remove_photo,
     schedule_photo_processing,
     store_photo_object,
+    toggle_like,
     validate_photo_upload,
 )
 
@@ -47,7 +51,9 @@ def _thumbnail_url(photo_id: str) -> str | None:
     return f"/photos/{photo_id}/thumbnail"
 
 
-def _to_response(photo: Photo, owner: User, viewer: User | None = None) -> PhotoResponse:
+def _to_response(
+    photo: Photo, owner: User, db: DbSession, viewer: User | None = None
+) -> PhotoResponse:
     return PhotoResponse(
         id=photo.id,
         owner_username=owner.username or owner.email,
@@ -55,10 +61,11 @@ def _to_response(photo: Photo, owner: User, viewer: User | None = None) -> Photo
         status=photo.status,
         photo_url=_photo_url(photo.id),
         thumbnail_url=_thumbnail_url(photo.id) if photo.thumbnail_key else None,
-        likes_count=0,
+        likes_count=likes_count(db, photo.id),
         comments_count=0,
         created_at=photo.created_at.isoformat(),
         can_delete=viewer is not None and str(viewer.id) == str(photo.owner_id),
+        liked_by_me=viewer is not None and has_liked(db, photo.id, viewer.id),
     )
 
 
@@ -132,7 +139,7 @@ def get_photo(
     owner = db.get(User, photo.owner_id)
     if owner is None or owner.banned:
         raise ApiException(PHOTO_NOT_FOUND)
-    return _to_response(photo, owner, user)
+    return _to_response(photo, owner, db, user)
 
 
 @router.delete(
@@ -161,6 +168,32 @@ def delete_photo(
     ensure_photo_owner(photo, user)
     remove_photo(db, photo)
     return PhotoDeleteResponse(id=id)
+
+
+@router.post(
+    "/photos/{id}/like",
+    response_model=LikeToggleResponse,
+    responses={
+        PHOTO_NOT_FOUND.status: {
+            "model": ErrorResponse,
+            "description": PHOTO_NOT_FOUND.message,
+        },
+    },
+)
+def toggle_photo_like(
+    id: str, user: Annotated[User, Depends(current_user)], db: Annotated[DbSession, Depends(get_db)]
+) -> LikeToggleResponse:
+    """Toggle the caller's like on the photo named by `id` (AC-031, AC-032): idempotent
+    per user (AC-033), and notifies the photo owner only when a new like is recorded
+    (AC-031)."""
+    photo = db.get(Photo, id)
+    if photo is None:
+        raise ApiException(PHOTO_NOT_FOUND)
+    owner = db.get(User, photo.owner_id)
+    if owner is None or owner.banned:
+        raise ApiException(PHOTO_NOT_FOUND)
+    liked, count = toggle_like(db, photo, user)
+    return LikeToggleResponse(id=photo.id, liked=liked, likes_count=count)
 
 
 @router.get("/photos/{id}/image", include_in_schema=False)

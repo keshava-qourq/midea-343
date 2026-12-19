@@ -212,6 +212,7 @@ class PhotoResponse(ApiModel):
     comments_count: int = 0
     created_at: str
     can_delete: bool = False
+    liked_by_me: bool = False
 
 
 class UserPhotosResponse(ApiModel):
@@ -247,6 +248,18 @@ FEED_EMPTY_STATE_MESSAGE = (
 )
 """Shown by GET /feed when the caller follows no one, or those they follow have no
 photos (AC-029): prompts them to find people to follow or visit explore."""
+
+
+class LikeToggleResponse(ApiModel):
+    """What POST /photos/{id}/like returns: the toggled state of the caller's like on
+    this photo and the photo's updated like count (AC-031, AC-032, AC-033). `liked` is
+    True when the call recorded a new like (owner is notified) and False when it
+    removed a like the caller had already made; liking the same photo repeatedly only
+    ever counts one like from the caller."""
+
+    id: str
+    liked: bool
+    likes_count: int = 0
 
 
 class FeedItem(ApiModel):

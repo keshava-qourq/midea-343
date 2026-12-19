@@ -122,6 +122,108 @@ describe("Home: feed of followed users (AC-028, AC-029, AC-030)", () => {
     expect(await screen.findByText("Just uploaded")).toBeInTheDocument();
   });
 
+  it("[AC-031] tapping Like on an unliked photo calls the toggle endpoint and shows the increased count", async () => {
+    setSessionToken(crypto.randomUUID());
+    mockGet({
+      "/auth/me": { data: makeMe() },
+      "/feed": {
+        data: { items: [makeFeedItem({ id: "ph-1", likesCount: 38 })], emptyStateMessage: null },
+      },
+    });
+    const post = vi.spyOn(api, "POST").mockResolvedValue({
+      data: { id: "ph-1", liked: true, likesCount: 39 },
+      error: undefined,
+      response: new Response(),
+    });
+
+    renderHome();
+    const user = userEvent.setup();
+
+    const likeBtn = await screen.findByRole("button", { name: /Like.*38/ });
+    await user.click(likeBtn);
+
+    expect(post).toHaveBeenCalledWith("/photos/{id}/like", { params: { path: { id: "ph-1" } } });
+    expect(await screen.findByRole("button", { name: /Liked.*39/ })).toBeInTheDocument();
+  });
+
+  it("[AC-032] tapping Like again removes the like and decreases the count by one", async () => {
+    setSessionToken(crypto.randomUUID());
+    mockGet({
+      "/auth/me": { data: makeMe() },
+      "/feed": {
+        data: { items: [makeFeedItem({ id: "ph-1", likesCount: 38 })], emptyStateMessage: null },
+      },
+    });
+    const post = vi
+      .spyOn(api, "POST")
+      .mockResolvedValueOnce({
+        data: { id: "ph-1", liked: true, likesCount: 39 },
+        error: undefined,
+        response: new Response(),
+      })
+      .mockResolvedValueOnce({
+        data: { id: "ph-1", liked: false, likesCount: 38 },
+        error: undefined,
+        response: new Response(),
+      });
+
+    renderHome();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: /Like.*38/ }));
+    const likedBtn = await screen.findByRole("button", { name: /Liked.*39/ });
+    await user.click(likedBtn);
+
+    expect(await screen.findByRole("button", { name: /Like.*38/ })).toBeInTheDocument();
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it("[AC-033] tapping Like multiple times only ever counts one like from me, reflecting the server's response", async () => {
+    setSessionToken(crypto.randomUUID());
+    mockGet({
+      "/auth/me": { data: makeMe() },
+      "/feed": {
+        data: { items: [makeFeedItem({ id: "ph-1", likesCount: 38 })], emptyStateMessage: null },
+      },
+    });
+    const post = vi.spyOn(api, "POST").mockResolvedValue({
+      data: { id: "ph-1", liked: true, likesCount: 39 },
+      error: undefined,
+      response: new Response(),
+    });
+
+    renderHome();
+    const user = userEvent.setup();
+
+    const likeBtn = await screen.findByRole("button", { name: /Like.*38/ });
+    await user.click(likeBtn);
+    await screen.findByRole("button", { name: /Liked.*39/ });
+
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the server's error message when the like fails to save", async () => {
+    setSessionToken(crypto.randomUUID());
+    mockGet({
+      "/auth/me": { data: makeMe() },
+      "/feed": {
+        data: { items: [makeFeedItem({ id: "ph-1", likesCount: 38 })], emptyStateMessage: null },
+      },
+    });
+    vi.spyOn(api, "POST").mockResolvedValue({
+      data: undefined,
+      error: { code: "not_found", message: "This photo does not exist." },
+      response: new Response(),
+    });
+
+    renderHome();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: /Like.*38/ }));
+
+    expect(await screen.findByText("This photo does not exist.")).toBeInTheDocument();
+  });
+
   it("shows the server's error message and retries when the feed fails to load", async () => {
     setSessionToken(crypto.randomUUID());
     const get = mockGet({

@@ -14,11 +14,13 @@ import time
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
+from uuid import uuid4
 
 from PIL import Image
 from sendgrid import SendGridAPIClient
 from sendgrid.helpers.mail import Mail
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
 from app.errors import (
@@ -30,7 +32,7 @@ from app.errors import (
     ApiError,
     ApiException,
 )
-from app.models import Follow, Photo, User
+from app.models import Follow, Like, Notification, Photo, User
 
 SERVICES = {
     "redis-queue": "REDIS_URL",
@@ -246,14 +248,78 @@ def ensure_photo_owner(photo: Photo, user: User) -> None:
 
 def remove_photo(db: DbSession, photo: Photo) -> None:
     """Permanently remove `photo`: its stored original and thumbnail (when it has one),
-    and its row, so it no longer appears in any grid, feed, or explore page (AC-023).
-    No Like or Comment rows exist in this schema yet, so there is nothing else to
-    cascade; once those entities exist, deleting here must remove their rows too."""
+    its likes and notifications, and its row, so it no longer appears in any grid, feed,
+    or explore page (AC-023). No Comment rows exist in this schema yet, so there is
+    nothing else to cascade; once that entity exists, deleting here must remove its rows
+    too."""
     delete_photo_object(photo.original_key)
     if photo.thumbnail_key:
         delete_photo_object(photo.thumbnail_key)
+    db.query(Like).filter(Like.photo_id == photo.id).delete()
+    db.query(Notification).filter(Notification.photo_id == photo.id).delete()
     db.delete(photo)
     db.commit()
+
+
+NOTIFICATION_TYPE_LIKE = "like"
+
+
+def likes_count(db: DbSession, photo_id: str) -> int:
+    """How many users currently like the photo named `photo_id` (AC-031, AC-032)."""
+    return db.scalar(select(func.count()).select_from(Like).where(Like.photo_id == photo_id)) or 0
+
+
+def has_liked(db: DbSession, photo_id: str, user_id: str) -> bool:
+    """True when `user_id` currently has a like recorded on `photo_id`."""
+    return db.get(Like, (user_id, photo_id)) is not None
+
+
+def notify_new_like(db: DbSession, photo: Photo, actor: User) -> None:
+    """Record an in-app notification for the photo's owner that `actor` liked it
+    (AC-031); no notification when the owner liked their own photo."""
+    if str(photo.owner_id) == str(actor.id):
+        return
+    db.add(
+        Notification(
+            id=str(uuid4()),
+            recipient_id=photo.owner_id,
+            actor_id=actor.id,
+            type=NOTIFICATION_TYPE_LIKE,
+            photo_id=photo.id,
+            is_read=False,
+            created_at=datetime.now(UTC),
+        )
+    )
+    db.commit()
+
+
+def toggle_like(db: DbSession, photo: Photo, user: User) -> tuple[bool, int]:
+    """Toggle `user`'s like on `photo` (AC-031, AC-032): records a new like, or removes
+    one the caller already made, idempotently -- liking the same photo repeatedly only
+    ever counts one like from the caller (AC-033). Returns `(liked, likes_count)`;
+    notifies the photo's owner only when a new like was recorded (AC-031).
+
+    The `(user_id, photo_id)` primary key on `likes` is what makes this safe under two
+    truly concurrent like requests from the same user (TC-074): both may read "not yet
+    liked" before either commits, but only one insert can succeed -- the other's
+    IntegrityError is treated as the like already standing, not flipped into a delete,
+    so the pair still nets to exactly one like."""
+    if has_liked(db, photo.id, user.id):
+        existing = db.get(Like, (user.id, photo.id))
+        if existing is not None:
+            db.delete(existing)
+            db.commit()
+        return False, likes_count(db, photo.id)
+    db.add(Like(user_id=user.id, photo_id=photo.id, created_at=datetime.now(UTC)))
+    try:
+        db.commit()
+    except IntegrityError:
+        # A concurrent request already recorded this exact like; nothing new to notify
+        # about, the caller's like still stands.
+        db.rollback()
+    else:
+        notify_new_like(db, photo, user)
+    return True, likes_count(db, photo.id)
 
 
 USER_PHOTOS_PAGE_SIZE = 20

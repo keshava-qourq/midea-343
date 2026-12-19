@@ -554,6 +554,64 @@
         }
       }
     },
+    "/photos/{id}/like": {
+      "post": {
+        "tags": [
+          "Photos"
+        ],
+        "summary": "Toggle Photo Like",
+        "description": "Toggle the caller's like on the photo named by `id` (AC-031, AC-032): idempotent\nper user (AC-033), and notifies the photo owner only when a new like is recorded\n(AC-031).",
+        "operationId": "toggle_photo_like_photos__id__like_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LikeToggleResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This photo does not exist or is no longer available.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/me": {
       "get": {
         "tags": [
@@ -1207,6 +1265,30 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "LikeToggleResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "liked": {
+            "type": "boolean",
+            "title": "Liked"
+          },
+          "likesCount": {
+            "type": "integer",
+            "title": "Likescount",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "liked"
+        ],
+        "title": "LikeToggleResponse",
+        "description": "What POST /photos/{id}/like returns: the toggled state of the caller's like on\nthis photo and the photo's updated like count (AC-031, AC-032, AC-033). `liked` is\nTrue when the call recorded a new like (owner is notified) and False when it\nremoved a like the caller had already made; liking the same photo repeatedly only\never counts one like from the caller."
+      },
       "LoginRequest": {
         "properties": {
           "email": {
@@ -1389,6 +1471,11 @@
           "canDelete": {
             "type": "boolean",
             "title": "Candelete",
+            "default": false
+          },
+          "likedByMe": {
+            "type": "boolean",
+            "title": "Likedbyme",
             "default": false
           }
         },

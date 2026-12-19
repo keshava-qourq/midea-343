@@ -116,3 +116,44 @@ class Photo(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
     owner: Mapped[User] = relationship(User, lazy="joined")
+
+
+class Like(Base):
+    """One user's like on one photo (US-010): one row per user/photo pair.
+
+    Composite primary key on `(user_id, photo_id)`, so a pair can exist at most once --
+    liking the same photo repeatedly only ever counts one like from that user (AC-033).
+    The like count GET /photos/{id} and GET /feed show is the count of rows here for a
+    photo.
+    """
+
+    __tablename__ = "likes"
+
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), primary_key=True, nullable=False
+    )
+    photo_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("photos.id"), primary_key=True, nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class Notification(Base):
+    """An in-app notification (US-010, US-014): one row per event a user is told about.
+
+    `type` names the kind of event ("like" for US-010; later stories add more).
+    `photo_id` names the photo the notification is about, when it is about one.
+    `is_read` starts False and is set True once the recipient has viewed it (US-014).
+    """
+
+    __tablename__ = "notifications"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    recipient_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False, index=True
+    )
+    actor_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
+    type: Mapped[str] = mapped_column(String(16), nullable=False)
+    photo_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("photos.id"), nullable=True)
+    is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

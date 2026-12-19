@@ -75,7 +75,7 @@ const CSS = `
 @media (prefers-reduced-motion: reduce){.mfRise,.mfFade{animation:none}}
 `;
 
-function Post({ item, onToggleLike, navigate }) {
+function Post({ item, onToggleLike, liking, navigate }) {
   const imgSrc = mediaUrl(item.thumbnailUrl || item.photoUrl);
 
   return (
@@ -115,6 +115,7 @@ function Post({ item, onToggleLike, navigate }) {
           <button
             type="button"
             aria-pressed={!!item.liked}
+            disabled={liking}
             onClick={() => onToggleLike(item.id)}
             className="mf inline-flex min-h-[36px] items-center gap-2 rounded-full border px-3 text-sm transition-colors duration-150"
             style={{
@@ -139,6 +140,11 @@ function Post({ item, onToggleLike, navigate }) {
             Open photo
           </Button>
         </div>
+        {item.likeError ? (
+          <p role="alert" className="flex items-center gap-2 text-xs" style={{ color: MUTED }}>
+            <AlertCircle size={12} aria-hidden="true" /> {item.likeError}
+          </p>
+        ) : null}
       </div>
     </article>
   );
@@ -170,7 +176,7 @@ export default function Screen() {
       setFeedError(error.message ?? FALLBACK_ERROR_MESSAGE);
       return;
     }
-    setFeedItems((data.items ?? []).map((item) => ({ ...item, liked: false })));
+    setFeedItems((data.items ?? []).map((item) => ({ ...item, liked: false, likeError: "" })));
     setEmptyMessage(data.emptyStateMessage ?? FALLBACK_EMPTY_MESSAGE);
     setFeedStatus("ready");
   }, []);
@@ -242,12 +248,28 @@ export default function Screen() {
       setNotifs((ns) => ns.map((n) => (n.is_read ? n : { ...n, is_read: true, was_new: true })));
   };
 
-  const toggleLike = (id) =>
+  const [likingId, setLikingId] = React.useState(null);
+
+  const toggleLike = async (id) => {
+    if (likingId) return;
+    setLikingId(id);
+    setFeedItems((prev) => prev.map((p) => (p.id === id ? { ...p, likeError: "" } : p)));
+    const { data, error } = await api.POST("/photos/{id}/like", {
+      params: { path: { id } },
+    });
+    setLikingId(null);
+    if (error) {
+      setFeedItems((prev) =>
+        prev.map((p) =>
+          p.id === id ? { ...p, likeError: error.message ?? "This like could not be saved." } : p,
+        ),
+      );
+      return;
+    }
     setFeedItems((prev) =>
-      prev.map((p) =>
-        p.id === id ? { ...p, liked: !p.liked, likesCount: p.likesCount + (p.liked ? -1 : 1) } : p,
-      ),
+      prev.map((p) => (p.id === id ? { ...p, liked: data.liked, likesCount: data.likesCount } : p)),
     );
+  };
 
   return (
     <div
@@ -488,7 +510,13 @@ export default function Screen() {
             />
           ) : (
             feedItems.map((item) => (
-              <Post key={item.id} item={item} onToggleLike={toggleLike} navigate={navigate} />
+              <Post
+                key={item.id}
+                item={item}
+                liking={likingId === item.id}
+                onToggleLike={toggleLike}
+                navigate={navigate}
+              />
             ))
           )}
         </section>

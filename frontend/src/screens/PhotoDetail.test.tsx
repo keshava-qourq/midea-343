@@ -30,6 +30,110 @@ function makePhoto(overrides = {}) {
   };
 }
 
+describe("Photo: like control (AC-031, AC-032, AC-033)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("[AC-031] tapping Like on an unliked photo records the like and shows the increased count", async () => {
+    vi.spyOn(api, "GET").mockResolvedValue({
+      data: makePhoto({ likesCount: 143, likedByMe: false }),
+      error: undefined,
+      response: new Response(),
+    });
+    const post = vi.spyOn(api, "POST").mockResolvedValue({
+      data: { id: "ph-1", liked: true, likesCount: 144 },
+      error: undefined,
+      response: new Response(),
+    });
+
+    renderPhoto();
+    const user = userEvent.setup();
+
+    const likeBtn = await screen.findByRole("button", { name: /Like 143/ });
+    await user.click(likeBtn);
+
+    expect(post).toHaveBeenCalledWith("/photos/{id}/like", {
+      params: { path: { id: "ph-1" } },
+    });
+    expect(await screen.findByRole("button", { name: /Liked 144/ })).toBeInTheDocument();
+  });
+
+  it("[AC-032] tapping Like again on an already-liked photo removes the like and decreases the count by one", async () => {
+    vi.spyOn(api, "GET").mockResolvedValue({
+      data: makePhoto({ likesCount: 144, likedByMe: true }),
+      error: undefined,
+      response: new Response(),
+    });
+    const post = vi.spyOn(api, "POST").mockResolvedValue({
+      data: { id: "ph-1", liked: false, likesCount: 143 },
+      error: undefined,
+      response: new Response(),
+    });
+
+    renderPhoto();
+    const user = userEvent.setup();
+
+    const likeBtn = await screen.findByRole("button", { name: /Liked 144/ });
+    await user.click(likeBtn);
+
+    expect(post).toHaveBeenCalledWith("/photos/{id}/like", {
+      params: { path: { id: "ph-1" } },
+    });
+    expect(await screen.findByRole("button", { name: /Like 143/ })).toBeInTheDocument();
+  });
+
+  it("[AC-033] tapping Like multiple times only counts one like from me, reflecting the server's response each time", async () => {
+    vi.spyOn(api, "GET").mockResolvedValue({
+      data: makePhoto({ likesCount: 143, likedByMe: false }),
+      error: undefined,
+      response: new Response(),
+    });
+    const post = vi
+      .spyOn(api, "POST")
+      .mockResolvedValueOnce({
+        data: { id: "ph-1", liked: true, likesCount: 144 },
+        error: undefined,
+        response: new Response(),
+      })
+      .mockResolvedValueOnce({
+        data: { id: "ph-1", liked: false, likesCount: 143 },
+        error: undefined,
+        response: new Response(),
+      });
+
+    renderPhoto();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: /Like 143/ }));
+    await screen.findByRole("button", { name: /Liked 144/ });
+    await user.click(screen.getByRole("button", { name: /Liked 144/ }));
+    await screen.findByRole("button", { name: /Like 143/ });
+
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows the server's error message when the like fails to save", async () => {
+    vi.spyOn(api, "GET").mockResolvedValue({
+      data: makePhoto({ likesCount: 143, likedByMe: false }),
+      error: undefined,
+      response: new Response(),
+    });
+    vi.spyOn(api, "POST").mockResolvedValue({
+      data: undefined,
+      error: { code: "not_found", message: "This photo does not exist." },
+      response: new Response(),
+    });
+
+    renderPhoto();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: /Like 143/ }));
+
+    expect(await screen.findByText("This photo does not exist.")).toBeInTheDocument();
+  });
+});
+
 describe("Photo: delete control (AC-023, AC-024)", () => {
   afterEach(() => {
     vi.restoreAllMocks();

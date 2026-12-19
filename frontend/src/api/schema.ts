@@ -217,6 +217,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/photos/{id}/like": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Toggle Photo Like
+         * @description Toggle the caller's like on the photo named by `id` (AC-031, AC-032): idempotent
+         *     per user (AC-033), and notifies the photo owner only when a new like is recorded
+         *     (AC-031).
+         */
+        post: operations["toggle_photo_like_photos__id__like_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me": {
         parameters: {
             query?: never;
@@ -504,6 +526,25 @@ export interface components {
             detail?: components["schemas"]["ValidationError"][];
         };
         /**
+         * LikeToggleResponse
+         * @description What POST /photos/{id}/like returns: the toggled state of the caller's like on
+         *     this photo and the photo's updated like count (AC-031, AC-032, AC-033). `liked` is
+         *     True when the call recorded a new like (owner is notified) and False when it
+         *     removed a like the caller had already made; liking the same photo repeatedly only
+         *     ever counts one like from the caller.
+         */
+        LikeToggleResponse: {
+            /** Id */
+            id: string;
+            /** Liked */
+            liked: boolean;
+            /**
+             * Likescount
+             * @default 0
+             */
+            likesCount: number;
+        };
+        /**
          * LoginRequest
          * @description Body of POST /auth/login: the credentials to check (AC-005, AC-006).
          */
@@ -636,6 +677,11 @@ export interface components {
              * @default false
              */
             canDelete: boolean;
+            /**
+             * Likedbyme
+             * @default false
+             */
+            likedByMe: boolean;
         };
         /**
          * PhotoUploadResponse
@@ -1170,6 +1216,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description This photo does not exist or is no longer available. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    toggle_photo_like_photos__id__like_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LikeToggleResponse"];
                 };
             };
             /** @description This photo does not exist or is no longer available. */
