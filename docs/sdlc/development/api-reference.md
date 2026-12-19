@@ -14,17 +14,18 @@
 | POST | /auth/signup | signup | `backend/app/routers/auth.py:48` | Create the account described by `body` and sign the new user in. |
 | GET | /feed | get_feed | `backend/app/routers/feed.py:35` | The signed-in caller's home feed (AC-005). Empty until photos and follows exist. |
 | GET | /health | health | `backend/app/main.py:106` | Liveness probe, and the only route here that is not a stub. |
-| GET | /me | get_me | `backend/app/routers/profile.py:37` | The signed-in caller's own profile (architecture spec `GET /me`): the same shape |
-| POST | /me/avatar | upload_avatar | `backend/app/routers/profile.py:60` | — |
-| PATCH | /me/profile | update_profile | `backend/app/routers/profile.py:46` | — |
+| GET | /me | get_me | `backend/app/routers/profile.py:43` | The signed-in caller's own profile (architecture spec `GET /me`): the same shape |
+| POST | /me/avatar | upload_avatar | `backend/app/routers/profile.py:66` | — |
+| PATCH | /me/profile | update_profile | `backend/app/routers/profile.py:52` | — |
 | POST | /photos | upload_photo | `backend/app/routers/photos.py:65` | — |
 | DELETE | /photos/{id} | delete_photo | `backend/app/routers/photos.py:138` | — |
 | GET | /photos/{id} | get_photo | `backend/app/routers/photos.py:114` | — |
 | GET | /photos/{id}/image | get_photo_image | `backend/app/routers/photos.py:166` | — |
 | GET | /photos/{id}/thumbnail | get_photo_thumbnail | `backend/app/routers/photos.py:177` | — |
-| GET | /users/{username} | get_public_profile | `backend/app/routers/users.py:62` | — |
-| GET | /users/{username}/avatar/image | get_avatar_image | `backend/app/routers/profile.py:90` | The avatar bytes `avatar_url` points at (AC-013). |
-| GET | /users/{username}/photos | get_user_photos | `backend/app/routers/users.py:96` | — |
+| GET | /static/avatars/default-placeholder.png | get_default_avatar_image | `backend/app/routers/profile.py:108` | The default placeholder avatar shown in place of `avatar_url` when a user has |
+| GET | /users/{username} | get_public_profile | `backend/app/routers/users.py:63` | — |
+| GET | /users/{username}/avatar/image | get_avatar_image | `backend/app/routers/profile.py:96` | The avatar bytes `avatar_url` points at (AC-013). |
+| GET | /users/{username}/photos | get_user_photos | `backend/app/routers/users.py:97` | — |
 <!-- sdlc:auto:end endpoints -->
 
 <!-- sdlc:auto:start drift -->
@@ -48,9 +49,10 @@
 - GET /auth/me
 - GET /photos/{id}/image
 - GET /photos/{id}/thumbnail
+- GET /static/avatars/default-placeholder.png
 - GET /users/{username}/avatar/image
 <!-- sdlc:auto:end drift -->
 
 <!-- sdlc:auto:start source -->
-Generated from commit `89a0051`
+Generated from commit `8e13199`
 <!-- sdlc:auto:end source -->
