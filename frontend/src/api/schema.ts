@@ -277,8 +277,9 @@ export interface paths {
         head?: never;
         /**
          * Update Profile
-         * @description Save the caller's new bio (AC-014): `ProfileUpdateRequest` has already rejected
-         *     anything over BIO_MAX_LENGTH, stating the limit, before this handler runs.
+         * @description Save the caller's new bio (AC-014) and display name (US-012):
+         *     `ProfileUpdateRequest` has already rejected anything over BIO_MAX_LENGTH or
+         *     DISPLAY_NAME_MAX_LENGTH, stating the limit, before this handler runs.
          */
         patch: operations["update_profile_me_profile_patch"];
         trace?: never;
@@ -379,6 +380,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/search/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search Users Endpoint
+         * @description Users whose username or display name matches `q` (AC-037), each with their
+         *     avatar and username so the caller can visit their profile; an empty `items` list
+         *     with `empty_state_message` set when none match (AC-038). Requires a signed-in
+         *     session (TC-108).
+         */
+        get: operations["search_users_endpoint_search_users_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/photos/{id}/comments": {
         parameters: {
             query?: never;
@@ -422,6 +446,26 @@ export interface paths {
          *     only for the comment's author or the owner of the photo it is on.
          */
         delete: operations["delete_a_comment_comments__id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Notifications
+         * @description Every notification addressed to the caller, newest first (AC-031, AC-034).
+         */
+        get: operations["list_notifications_notifications_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -682,6 +726,40 @@ export interface components {
             message: string;
         };
         /**
+         * NotificationListResponse
+         * @description What GET /notifications returns: every notification addressed to the caller,
+         *     newest first.
+         */
+        NotificationListResponse: {
+            /**
+             * Items
+             * @default []
+             */
+            items: components["schemas"]["NotificationResponse"][];
+        };
+        /**
+         * NotificationResponse
+         * @description One in-app notification: what happened, who did it, and on which photo, if any
+         *     (AC-031, AC-034).
+         */
+        NotificationResponse: {
+            /** Id */
+            id: string;
+            /** Type */
+            type: string;
+            /** Actorusername */
+            actorUsername: string;
+            /** Photoid */
+            photoId?: string | null;
+            /**
+             * Isread
+             * @default false
+             */
+            isRead: boolean;
+            /** Createdat */
+            createdAt: string;
+        };
+        /**
          * PasswordResetConfirmRequest
          * @description Body of POST /auth/password-reset/confirm: the single-use token from the reset
          *     link, the new password to set, and its confirmation (AC-011, AC-012, TC-029). A
@@ -810,9 +888,9 @@ export interface components {
         /**
          * ProfileResponse
          * @description What PATCH /me/profile and POST /me/avatar return: the caller's own profile with
-         *     its current avatar and bio (AC-013, AC-014). `avatar_url` is None when no avatar has
-         *     ever been uploaded, in which case the public profile shows a default placeholder
-         *     instead (AC-015).
+         *     its current avatar, bio and display name (AC-013, AC-014). `avatar_url` is None when
+         *     no avatar has ever been uploaded, in which case the public profile shows a default
+         *     placeholder instead (AC-015). `display_name` is None until the caller has set one.
          */
         ProfileResponse: {
             /** Id */
@@ -823,18 +901,25 @@ export interface components {
             bio: string;
             /** Avatarurl */
             avatarUrl?: string | null;
+            /** Displayname */
+            displayName?: string | null;
         };
         /**
          * ProfileUpdateRequest
-         * @description Body of PATCH /me/profile: the new bio to save (AC-013).
+         * @description Body of PATCH /me/profile: the new bio to save (AC-013), and optionally a
+         *     display name (US-012) so the caller can be found by it (AC-037) as well as by their
+         *     username.
          *
          *     A bio longer than BIO_MAX_LENGTH is rejected here, as a standard FastAPI 422
          *     validation error whose message states the length limit, before any handler runs
-         *     (AC-014).
+         *     (AC-014). A display name longer than DISPLAY_NAME_MAX_LENGTH is rejected the same
+         *     way.
          */
         ProfileUpdateRequest: {
             /** Bio */
             bio: string;
+            /** Displayname */
+            displayName?: string | null;
         };
         /**
          * PublicProfileResponse
@@ -919,6 +1004,32 @@ export interface components {
             items: components["schemas"]["PhotoResponse"][];
             /** Nextcursor */
             nextCursor?: string | null;
+        };
+        /**
+         * UserSearchResponse
+         * @description What GET /search/users returns: every user whose username or display name
+         *     matches the search term (AC-037), or an empty `items` list with
+         *     `empty_state_message` set when none match (AC-038).
+         */
+        UserSearchResponse: {
+            /**
+             * Items
+             * @default []
+             */
+            items: components["schemas"]["UserSearchResult"][];
+            /** Emptystatemessage */
+            emptyStateMessage?: string | null;
+        };
+        /**
+         * UserSearchResult
+         * @description One user in a search result: just enough to show and link to their profile
+         *     (AC-037).
+         */
+        UserSearchResult: {
+            /** Username */
+            username: string;
+            /** Avatarurl */
+            avatarUrl?: string | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -1652,6 +1763,46 @@ export interface operations {
             };
         };
     };
+    search_users_endpoint_search_users_get: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSearchResponse"];
+                };
+            };
+            /** @description Sign in to continue. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_comments_photos__id__comments_get: {
         parameters: {
             query?: never;
@@ -1781,6 +1932,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_notifications_notifications_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationListResponse"];
                 };
             };
         };

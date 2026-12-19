@@ -141,26 +141,37 @@ BIO_MAX_LENGTH = 1000
 states this limit (TC-044)."""
 
 
+DISPLAY_NAME_MAX_LENGTH = 150
+"""The longest display name PATCH /me/profile accepts; longer is a 422 whose message
+states this limit. GET /search/users matches a search term against it as well as
+against `username` (AC-037)."""
+
+
 class ProfileUpdateRequest(ApiModel):
-    """Body of PATCH /me/profile: the new bio to save (AC-013).
+    """Body of PATCH /me/profile: the new bio to save (AC-013), and optionally a
+    display name (US-012) so the caller can be found by it (AC-037) as well as by their
+    username.
 
     A bio longer than BIO_MAX_LENGTH is rejected here, as a standard FastAPI 422
     validation error whose message states the length limit, before any handler runs
-    (AC-014)."""
+    (AC-014). A display name longer than DISPLAY_NAME_MAX_LENGTH is rejected the same
+    way."""
 
     bio: str = Field(max_length=BIO_MAX_LENGTH)
+    display_name: str | None = Field(default=None, max_length=DISPLAY_NAME_MAX_LENGTH)
 
 
 class ProfileResponse(ApiModel):
     """What PATCH /me/profile and POST /me/avatar return: the caller's own profile with
-    its current avatar and bio (AC-013, AC-014). `avatar_url` is None when no avatar has
-    ever been uploaded, in which case the public profile shows a default placeholder
-    instead (AC-015)."""
+    its current avatar, bio and display name (AC-013, AC-014). `avatar_url` is None when
+    no avatar has ever been uploaded, in which case the public profile shows a default
+    placeholder instead (AC-015). `display_name` is None until the caller has set one."""
 
     id: str
     username: str
     bio: str
     avatar_url: str | None = None
+    display_name: str | None = None
 
 
 CAPTION_MAX_LENGTH = 2200
@@ -327,3 +338,25 @@ class CommentDeleteResponse(ApiModel):
 
     id: str
     message: str = "Comment deleted."
+
+
+SEARCH_NO_RESULTS_MESSAGE = "No users found matching your search."
+"""Shown by GET /search/users when no user's username or display name matches the
+search term (AC-038)."""
+
+
+class UserSearchResult(ApiModel):
+    """One user in a search result: just enough to show and link to their profile
+    (AC-037)."""
+
+    username: str
+    avatar_url: str | None = None
+
+
+class UserSearchResponse(ApiModel):
+    """What GET /search/users returns: every user whose username or display name
+    matches the search term (AC-037), or an empty `items` list with
+    `empty_state_message` set when none match (AC-038)."""
+
+    items: list[UserSearchResult] = []
+    empty_state_message: str | None = None

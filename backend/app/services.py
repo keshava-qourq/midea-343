@@ -637,6 +637,28 @@ def user_photos_page(
     return page, next_cursor
 
 
+USER_SEARCH_RESULTS_LIMIT = 50
+"""The most users GET /search/users returns for one query (AC-037)."""
+
+
+def search_users(db: DbSession, q: str) -> list[User]:
+    """Every user whose username or display name contains `q`, case-insensitively
+    (AC-037), ordered by username, up to USER_SEARCH_RESULTS_LIMIT; an empty list when
+    `q` is blank or matches no one (AC-038)."""
+    term = q.strip()
+    if not term:
+        return []
+    pattern = f"%{term}%"
+    return list(
+        db.scalars(
+            select(User)
+            .where(User.username.ilike(pattern) | User.display_name.ilike(pattern))
+            .order_by(User.username)
+            .limit(USER_SEARCH_RESULTS_LIMIT)
+        )
+    )
+
+
 def configured_services() -> dict[str, bool]:
     """Each service mapped to whether its connection variable is set."""
     return {name: bool(os.getenv(var)) for name, var in SERVICES.items()}

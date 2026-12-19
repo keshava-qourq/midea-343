@@ -37,6 +37,7 @@ def _to_response(user: User) -> ProfileResponse:
         username=user.username or user.email,
         bio=user.bio or "",
         avatar_url=avatar_url(user),
+        display_name=user.display_name,
     )
 
 
@@ -55,9 +56,11 @@ def update_profile(
     user: Annotated[User, Depends(current_user)],
     db: Annotated[DbSession, Depends(get_db)],
 ) -> ProfileResponse:
-    """Save the caller's new bio (AC-014): `ProfileUpdateRequest` has already rejected
-    anything over BIO_MAX_LENGTH, stating the limit, before this handler runs."""
+    """Save the caller's new bio (AC-014) and display name (US-012):
+    `ProfileUpdateRequest` has already rejected anything over BIO_MAX_LENGTH or
+    DISPLAY_NAME_MAX_LENGTH, stating the limit, before this handler runs."""
     user.bio = body.bio
+    user.display_name = body.display_name
     db.commit()
     db.refresh(user)
     return _to_response(user)

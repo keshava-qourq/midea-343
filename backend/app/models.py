@@ -15,6 +15,11 @@ BIO_COLUMN_LENGTH = 1000
 """Matches schemas.BIO_MAX_LENGTH (AC-014): the column never has to hold more than the
 API ever accepts."""
 
+DISPLAY_NAME_COLUMN_LENGTH = 150
+"""Matches schemas.DISPLAY_NAME_MAX_LENGTH: the column never has to hold more than the
+API ever accepts. NULL until the user sets one (PATCH /me/profile); GET /search/users
+matches a search term against it as well as against `username` (AC-037)."""
+
 
 class User(Base):
     __tablename__ = "users"
@@ -28,6 +33,9 @@ class User(Base):
     bio: Mapped[str] = mapped_column(String(BIO_COLUMN_LENGTH), nullable=False, default="")
     avatar_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
     avatar_content_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    display_name: Mapped[str | None] = mapped_column(
+        String(DISPLAY_NAME_COLUMN_LENGTH), nullable=True
+    )
 
 
 class Session(Base):
