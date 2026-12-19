@@ -1,38 +1,58 @@
 """GET /feed.
 
-Home feed of photos from followed users, newest first (AC-005: a signed-in user's
-session grants access to this route). The follow/photo feature this story depends on
-is not wired up yet, so every caller currently sees the empty-state: that is exactly
-right for a user who follows no one, which the architecture spec calls out by name.
+Home feed of photos from followed users, newest first (AC-028): eligible from the
+moment the caller follows someone with photos, and ordered so a newly uploaded photo
+from a followed user appears at the top on the next fetch (AC-030). Empty, with a
+prompt to find people to follow or visit explore, when the caller follows no one or
+those they follow have no photos (AC-029).
 """
 
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session as DbSession
 
-from app.api_model import ApiModel
 from app.auth import current_user
-from app.models import User
+from app.database import get_db
+from app.errors import AUTH_REQUIRED
+from app.models import Photo, User
+from app.schemas import FEED_EMPTY_STATE_MESSAGE, FeedItem, FeedResponse
+from app.services import feed_photos_page
 
 router = APIRouter(tags=["Feed"])
 
 
-class FeedItem(ApiModel):
-    id: str
-    photo_url: str
-    caption: str
-    owner_username: str
-    created_at: str
+def _to_feed_item(photo: Photo) -> FeedItem:
+    owner = photo.owner
+    return FeedItem(
+        id=photo.id,
+        photo_url=f"/photos/{photo.id}/image",
+        thumbnail_url=f"/photos/{photo.id}/thumbnail" if photo.thumbnail_key else None,
+        caption=photo.caption,
+        owner_username=owner.username or owner.email,
+        likes_count=0,
+        comments_count=0,
+        created_at=photo.created_at.isoformat(),
+    )
 
 
-class FeedResponse(ApiModel):
-    """What GET /feed returns: the home feed, newest first, or the empty state."""
-
-    items: list[FeedItem] = []
-    next_cursor: str | None = None
-
-
-@router.get("/feed", response_model=FeedResponse)
-def get_feed(user: Annotated[User, Depends(current_user)]) -> FeedResponse:
-    """The signed-in caller's home feed (AC-005). Empty until photos and follows exist."""
-    return FeedResponse(items=[], next_cursor=None)
+@router.get(
+    "/feed",
+    response_model=FeedResponse,
+    responses={401: {"description": AUTH_REQUIRED.message}},
+)
+def get_feed(
+    user: Annotated[User, Depends(current_user)],
+    db: Annotated[DbSession, Depends(get_db)],
+    cursor: str | None = None,
+) -> FeedResponse:
+    """The signed-in caller's home feed, newest first (AC-028, AC-030); an empty `items`
+    list with `empty_state_message` set when the caller follows no one, or those they
+    follow have no photos (AC-029)."""
+    photos, next_cursor = feed_photos_page(db, user.id, cursor)
+    items = [_to_feed_item(photo) for photo in photos]
+    return FeedResponse(
+        items=items,
+        empty_state_message=None if items else FEED_EMPTY_STATE_MESSAGE,
+        next_cursor=next_cursor,
+    )

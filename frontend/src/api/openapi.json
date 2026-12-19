@@ -273,8 +273,31 @@
           "Feed"
         ],
         "summary": "Get Feed",
-        "description": "The signed-in caller's home feed (AC-005). Empty until photos and follows exist.",
+        "description": "The signed-in caller's home feed, newest first (AC-028, AC-030); an empty `items`\nlist with `empty_state_message` set when the caller follows no one, or those they\nfollow have no photos (AC-029).",
         "operationId": "get_feed_feed_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -285,13 +308,21 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Sign in to continue."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/admin/users/{id}/ban": {
@@ -502,6 +533,64 @@
           },
           "403": {
             "description": "You can only delete your own photos.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/photos/{id}/like": {
+      "post": {
+        "tags": [
+          "Photos"
+        ],
+        "summary": "Toggle Photo Like",
+        "description": "Toggle the caller's like on the photo named by `id` (AC-031, AC-032): idempotent\nper user (AC-033), and notifies the photo owner only when a new like is recorded\n(AC-031).",
+        "operationId": "toggle_photo_like_photos__id__like_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LikeToggleResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This photo does not exist or is no longer available.",
             "content": {
               "application/json": {
                 "schema": {
@@ -786,6 +875,322 @@
         }
       }
     },
+    "/users/{username}/follow": {
+      "post": {
+        "tags": [
+          "Profiles"
+        ],
+        "summary": "Follow User",
+        "description": "Follow `username` instantly, no approval needed (AC-025): the caller follows them\nimmediately and their photos become eligible for the caller's home feed. Following\ntwice is a no-op, not an error. 404 when no such user exists (TC-088).",
+        "operationId": "follow_user_users__username__follow_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Username"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This user does not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Profiles"
+        ],
+        "summary": "Unfollow User",
+        "description": "Stop following `username` (AC-026): their photos no longer appear in the caller's\nhome feed. Rejected when the caller does not currently follow them (TC-091).",
+        "operationId": "unfollow_user_users__username__follow_delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Username"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This user does not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "You are not following this user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/photos/{id}/comments": {
+      "get": {
+        "tags": [
+          "Comments"
+        ],
+        "summary": "List Comments",
+        "description": "Every comment on the photo named by `id`, each with its author's username\n(AC-034).",
+        "operationId": "list_comments_photos__id__comments_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentListResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This photo does not exist or is no longer available.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Comments"
+        ],
+        "summary": "Add Photo Comment",
+        "description": "Post a comment within the allowed length on the photo named by `id` (AC-034); the\ncomment appears with the caller's username and the photo owner receives an in-app\nnotification. Empty or over-length text is rejected before this runs (AC-035).",
+        "operationId": "add_photo_comment_photos__id__comments_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This photo does not exist or is no longer available.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/comments/{id}": {
+      "delete": {
+        "tags": [
+          "Comments"
+        ],
+        "summary": "Delete A Comment",
+        "description": "Delete the comment named by `id`, removing it from its photo (AC-036); allowed\nonly for the comment's author or the owner of the photo it is on.",
+        "operationId": "delete_a_comment_comments__id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentDeleteResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This comment does not exist or has already been deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You can only delete your own comments or comments on your own photos.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -853,6 +1258,95 @@
           "caption"
         ],
         "title": "Body_upload_photo_photos_post"
+      },
+      "CommentCreateRequest": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "CommentCreateRequest",
+        "description": "Body of POST /photos/{id}/comments: the comment text to post (AC-034).\n\nEmpty text, or text longer than COMMENT_MAX_LENGTH, is rejected here, as a standard\nFastAPI 422 validation error, before any handler runs (AC-035, TC-096, TC-097)."
+      },
+      "CommentDeleteResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "Comment deleted."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "CommentDeleteResponse",
+        "description": "What DELETE /comments/{id} returns once the comment is removed from the photo\n(AC-036)."
+      },
+      "CommentListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CommentResponse"
+            },
+            "type": "array",
+            "title": "Items",
+            "default": []
+          }
+        },
+        "type": "object",
+        "title": "CommentListResponse",
+        "description": "What GET /photos/{id}/comments returns: every comment on the photo, oldest\nfirst, each with its author's username (AC-034)."
+      },
+      "CommentResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "photoId": {
+            "type": "string",
+            "title": "Photoid"
+          },
+          "authorUsername": {
+            "type": "string",
+            "title": "Authorusername"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "createdAt": {
+            "type": "string",
+            "title": "Createdat"
+          },
+          "canDelete": {
+            "type": "boolean",
+            "title": "Candelete",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "photoId",
+          "authorUsername",
+          "text",
+          "createdAt"
+        ],
+        "title": "CommentResponse",
+        "description": "One comment on a photo: its text, its author's username (AC-034), and whether the\ncaller may delete it. `can_delete` is True only when the caller is the comment's\nauthor or the photo's owner (AC-036)."
       },
       "CurrentUser": {
         "properties": {
@@ -933,6 +1427,17 @@
             "type": "string",
             "title": "Photourl"
           },
+          "thumbnailUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnailurl"
+          },
           "caption": {
             "type": "string",
             "title": "Caption"
@@ -940,6 +1445,16 @@
           "ownerUsername": {
             "type": "string",
             "title": "Ownerusername"
+          },
+          "likesCount": {
+            "type": "integer",
+            "title": "Likescount",
+            "default": 0
+          },
+          "commentsCount": {
+            "type": "integer",
+            "title": "Commentscount",
+            "default": 0
           },
           "createdAt": {
             "type": "string",
@@ -954,7 +1469,8 @@
           "ownerUsername",
           "createdAt"
         ],
-        "title": "FeedItem"
+        "title": "FeedItem",
+        "description": "One photo in the home feed (AC-028): the photo, its caption, its uploader, and\nlike and comment controls."
       },
       "FeedResponse": {
         "properties": {
@@ -965,6 +1481,17 @@
             "type": "array",
             "title": "Items",
             "default": []
+          },
+          "emptyStateMessage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emptystatemessage"
           },
           "nextCursor": {
             "anyOf": [
@@ -980,7 +1507,31 @@
         },
         "type": "object",
         "title": "FeedResponse",
-        "description": "What GET /feed returns: the home feed, newest first, or the empty state."
+        "description": "What GET /feed returns: the caller's home feed, newest first (AC-028, AC-030), or\nan empty `items` list with `empty_state_message` set when the caller follows no one,\nor those they follow have no photos (AC-029)."
+      },
+      "FollowResponse": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "isFollowing": {
+            "type": "boolean",
+            "title": "Isfollowing"
+          },
+          "followersCount": {
+            "type": "integer",
+            "title": "Followerscount",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "username",
+          "isFollowing"
+        ],
+        "title": "FollowResponse",
+        "description": "What POST /users/{username}/follow and DELETE /users/{username}/follow return:\nthe target user's username, whether the caller now follows them (AC-025, AC-026),\nand that user's updated follower count."
       },
       "HTTPValidationError": {
         "properties": {
@@ -994,6 +1545,30 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "LikeToggleResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "liked": {
+            "type": "boolean",
+            "title": "Liked"
+          },
+          "likesCount": {
+            "type": "integer",
+            "title": "Likescount",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "liked"
+        ],
+        "title": "LikeToggleResponse",
+        "description": "What POST /photos/{id}/like returns: the toggled state of the caller's like on\nthis photo and the photo's updated like count (AC-031, AC-032, AC-033). `liked` is\nTrue when the call recorded a new like (owner is notified) and False when it\nremoved a like the caller had already made; liking the same photo repeatedly only\never counts one like from the caller."
       },
       "LoginRequest": {
         "properties": {
@@ -1177,6 +1752,11 @@
           "canDelete": {
             "type": "boolean",
             "title": "Candelete",
+            "default": false
+          },
+          "likedByMe": {
+            "type": "boolean",
+            "title": "Likedbyme",
             "default": false
           }
         },

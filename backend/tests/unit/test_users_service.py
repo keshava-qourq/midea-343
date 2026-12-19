@@ -18,10 +18,14 @@ from app.errors import ApiException
 from app.models import Follow, Photo, User
 from app.services import (
     USER_PHOTOS_PAGE_SIZE,
+    feed_photos_page,
+    follow_user,
     followers_count,
     following_count,
     get_user_by_username_or_404,
+    is_following,
     is_own_profile,
+    unfollow_user,
     user_photos_page,
 )
 
@@ -162,3 +166,86 @@ def test_ac016_photo_page_paginates_past_the_page_size_with_a_cursor(session: Se
     second_items, second_cursor = user_photos_page(session, alice.id, cursor=first_cursor)
     assert [p.id for p in second_items] == expected_order[USER_PHOTOS_PAGE_SIZE:]
     assert second_cursor is None
+
+
+def test_ac025_following_a_user_creates_the_relationship_and_grows_their_count(
+    session: Session,
+) -> None:
+    """TC-086: Alice follows Bob instantly, no approval needed; Bob's follower count
+    grows by one."""
+    alice = _make_user(session, "alice")
+    bob = _make_user(session, "bob")
+    assert followers_count(session, bob.id) == 0
+
+    follow_user(session, alice, bob)
+
+    assert is_following(session, alice.id, bob.id) is True
+    assert followers_count(session, bob.id) == 1
+
+
+def test_ac025_following_a_user_twice_is_a_no_op_not_an_error(session: Session) -> None:
+    alice = _make_user(session, "alice")
+    bob = _make_user(session, "bob")
+
+    follow_user(session, alice, bob)
+    follow_user(session, alice, bob)
+
+    assert followers_count(session, bob.id) == 1
+
+
+def test_ac026_unfollowing_a_followed_user_removes_the_relationship_and_shrinks_their_count(
+    session: Session,
+) -> None:
+    """TC-089: Alice unfollows Bob; his follower count shrinks back down."""
+    alice = _make_user(session, "alice")
+    bob = _make_user(session, "bob")
+    follow_user(session, alice, bob)
+
+    unfollow_user(session, alice, bob)
+
+    assert is_following(session, alice.id, bob.id) is False
+    assert followers_count(session, bob.id) == 0
+
+
+def test_ac026_unfollowing_a_user_not_currently_followed_is_rejected(session: Session) -> None:
+    """TC-091: Alice never followed Carol, so there is nothing to undo."""
+    alice = _make_user(session, "alice")
+    carol = _make_user(session, "carol")
+
+    with pytest.raises(ApiException) as excinfo:
+        unfollow_user(session, alice, carol)
+    assert excinfo.value.status_code == 400
+
+
+def test_ac025_following_a_user_makes_their_photos_eligible_for_the_followers_feed(
+    session: Session,
+) -> None:
+    """TC-086: once Alice follows Bob, his photo appears in her feed."""
+    alice = _make_user(session, "alice")
+    bob = _make_user(session, "bob")
+    photo = _make_photo(session, bob, datetime.now(UTC))
+
+    follow_user(session, alice, bob)
+    items, _next_cursor = feed_photos_page(session, alice.id, cursor=None)
+
+    assert [p.id for p in items] == [photo.id]
+
+
+def test_ac026_unfollowing_a_user_removes_their_photos_from_the_feed(session: Session) -> None:
+    """TC-089: once Alice unfollows Bob, his photo no longer appears in her feed."""
+    alice = _make_user(session, "alice")
+    bob = _make_user(session, "bob")
+    _make_photo(session, bob, datetime.now(UTC))
+    follow_user(session, alice, bob)
+
+    unfollow_user(session, alice, bob)
+    items, _next_cursor = feed_photos_page(session, alice.id, cursor=None)
+
+    assert items == []
+
+
+def test_ac025_a_feed_with_no_followed_users_is_empty(session: Session) -> None:
+    alice = _make_user(session, "alice")
+    items, next_cursor = feed_photos_page(session, alice.id, cursor=None)
+    assert items == []
+    assert next_cursor is None

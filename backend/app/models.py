@@ -3,7 +3,7 @@
 from datetime import datetime
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, String
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
 
@@ -114,3 +114,75 @@ class Photo(Base):
     thumbnail_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
     exif_stripped: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    owner: Mapped[User] = relationship(User, lazy="joined")
+
+
+class Like(Base):
+    """One user's like on one photo (US-010): one row per user/photo pair.
+
+    Composite primary key on `(user_id, photo_id)`, so a pair can exist at most once --
+    liking the same photo repeatedly only ever counts one like from that user (AC-033).
+    The like count GET /photos/{id} and GET /feed show is the count of rows here for a
+    photo.
+    """
+
+    __tablename__ = "likes"
+
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), primary_key=True, nullable=False
+    )
+    photo_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("photos.id"), primary_key=True, nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class Notification(Base):
+    """An in-app notification (US-010, US-014): one row per event a user is told about.
+
+    `type` names the kind of event ("like" for US-010; later stories add more).
+    `photo_id` names the photo the notification is about, when it is about one.
+    `is_read` starts False and is set True once the recipient has viewed it (US-014).
+    """
+
+    __tablename__ = "notifications"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    recipient_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False, index=True
+    )
+    actor_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
+    type: Mapped[str] = mapped_column(String(16), nullable=False)
+    photo_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("photos.id"), nullable=True)
+    is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+COMMENT_TEXT_COLUMN_LENGTH = 500
+"""Matches schemas.COMMENT_MAX_LENGTH (AC-035): the column never has to hold more than
+the API ever accepts."""
+
+
+class Comment(Base):
+    """One comment on a photo (US-011): one row per posted comment.
+
+    `text` holds the comment body, already validated against COMMENT_TEXT_COLUMN_LENGTH
+    by the request schema (AC-034, AC-035). Deleting a comment is allowed for its
+    author or for the owner of the photo it is on (AC-036), enforced in the service,
+    never only in the screen.
+    """
+
+    __tablename__ = "comments"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    photo_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("photos.id"), nullable=False, index=True
+    )
+    author_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False, index=True
+    )
+    text: Mapped[str] = mapped_column(String(COMMENT_TEXT_COLUMN_LENGTH), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    author: Mapped[User] = relationship(User, lazy="joined")

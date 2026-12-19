@@ -101,3 +101,26 @@ INVALID_AVATAR_FILE = ApiError(
 """Returned by POST /me/avatar for a file that is not JPG/PNG or is larger than the
 allowed size alike (AC-013, TC-042, TC-043): the message states the allowed formats and
 size limit either way."""
+
+NOT_FOLLOWING = ApiError(
+    code="NOT_FOLLOWING",
+    status=400,
+    message="You are not following this user.",
+)
+"""Returned by DELETE /users/{username}/follow when the caller does not currently follow
+that user (AC-026, TC-091)."""
+
+COMMENT_NOT_FOUND = ApiError(
+    code="COMMENT_NOT_FOUND",
+    status=404,
+    message="This comment does not exist or has already been deleted.",
+)
+"""Returned by DELETE /comments/{id} when no such comment exists."""
+
+COMMENT_DELETE_FORBIDDEN = ApiError(
+    code="COMMENT_DELETE_FORBIDDEN",
+    status=403,
+    message="You can only delete your own comments or comments on your own photos.",
+)
+"""Returned by DELETE /comments/{id} when the caller is neither the comment's author nor
+the photo's owner (AC-036, TC-102)."""

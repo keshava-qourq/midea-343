@@ -212,6 +212,7 @@ class PhotoResponse(ApiModel):
     comments_count: int = 0
     created_at: str
     can_delete: bool = False
+    liked_by_me: bool = False
 
 
 class UserPhotosResponse(ApiModel):
@@ -223,6 +224,16 @@ class UserPhotosResponse(ApiModel):
     next_cursor: str | None = None
 
 
+class FollowResponse(ApiModel):
+    """What POST /users/{username}/follow and DELETE /users/{username}/follow return:
+    the target user's username, whether the caller now follows them (AC-025, AC-026),
+    and that user's updated follower count."""
+
+    username: str
+    is_following: bool
+    followers_count: int = 0
+
+
 class PhotoDeleteResponse(ApiModel):
     """What DELETE /photos/{id} returns once the photo, its thumbnail, and its likes and
     comments are removed and it no longer appears in any grid, feed, or explore page
@@ -230,3 +241,89 @@ class PhotoDeleteResponse(ApiModel):
 
     id: str
     message: str = "Photo deleted."
+
+
+FEED_EMPTY_STATE_MESSAGE = (
+    "Your feed is empty. Find people to follow or visit the explore page to see photos."
+)
+"""Shown by GET /feed when the caller follows no one, or those they follow have no
+photos (AC-029): prompts them to find people to follow or visit explore."""
+
+
+class LikeToggleResponse(ApiModel):
+    """What POST /photos/{id}/like returns: the toggled state of the caller's like on
+    this photo and the photo's updated like count (AC-031, AC-032, AC-033). `liked` is
+    True when the call recorded a new like (owner is notified) and False when it
+    removed a like the caller had already made; liking the same photo repeatedly only
+    ever counts one like from the caller."""
+
+    id: str
+    liked: bool
+    likes_count: int = 0
+
+
+class FeedItem(ApiModel):
+    """One photo in the home feed (AC-028): the photo, its caption, its uploader, and
+    like and comment controls."""
+
+    id: str
+    photo_url: str
+    thumbnail_url: str | None = None
+    caption: str
+    owner_username: str
+    likes_count: int = 0
+    comments_count: int = 0
+    created_at: str
+
+
+class FeedResponse(ApiModel):
+    """What GET /feed returns: the caller's home feed, newest first (AC-028, AC-030), or
+    an empty `items` list with `empty_state_message` set when the caller follows no one,
+    or those they follow have no photos (AC-029)."""
+
+    items: list[FeedItem] = []
+    empty_state_message: str | None = None
+    next_cursor: str | None = None
+
+
+COMMENT_MAX_LENGTH = 500
+"""The longest comment text POST /photos/{id}/comments accepts (AC-035, TC-097); an
+empty comment or one longer than this is rejected here, as a standard FastAPI 422
+validation error, before any handler runs."""
+
+
+class CommentCreateRequest(ApiModel):
+    """Body of POST /photos/{id}/comments: the comment text to post (AC-034).
+
+    Empty text, or text longer than COMMENT_MAX_LENGTH, is rejected here, as a standard
+    FastAPI 422 validation error, before any handler runs (AC-035, TC-096, TC-097)."""
+
+    text: str = Field(min_length=1, max_length=COMMENT_MAX_LENGTH)
+
+
+class CommentResponse(ApiModel):
+    """One comment on a photo: its text, its author's username (AC-034), and whether the
+    caller may delete it. `can_delete` is True only when the caller is the comment's
+    author or the photo's owner (AC-036)."""
+
+    id: str
+    photo_id: str
+    author_username: str
+    text: str
+    created_at: str
+    can_delete: bool = False
+
+
+class CommentListResponse(ApiModel):
+    """What GET /photos/{id}/comments returns: every comment on the photo, oldest
+    first, each with its author's username (AC-034)."""
+
+    items: list[CommentResponse] = []
+
+
+class CommentDeleteResponse(ApiModel):
+    """What DELETE /comments/{id} returns once the comment is removed from the photo
+    (AC-036)."""
+
+    id: str
+    message: str = "Comment deleted."

@@ -11,29 +11,68 @@ import os
 import tempfile
 import threading
 import time
-from datetime import datetime
+from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
+from uuid import uuid4
 
 from PIL import Image
 from sendgrid import SendGridAPIClient
 from sendgrid.helpers.mail import Mail
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
 from app.errors import (
+    COMMENT_DELETE_FORBIDDEN,
+    COMMENT_NOT_FOUND,
     INVALID_AVATAR_FILE,
     INVALID_PHOTO_FILE,
+    NOT_FOLLOWING,
     PHOTO_DELETE_FORBIDDEN,
     USER_NOT_FOUND,
     ApiError,
     ApiException,
 )
-from app.models import Follow, Photo, User
+from app.models import Comment, Follow, Like, Notification, Photo, User
 
 SERVICES = {
     "redis-queue": "REDIS_URL",
 }
+
+# A deployed app gives every request its own database session (app/database.py's
+# get_db), so two requests never touch one Session object at once. The test suite
+# instead binds every request of a given test to that one test's single session
+# (backend/tests/conftest.py), and a SQLAlchemy Session's individual methods are not
+# safe to call from two threads at the same instant: two truly concurrent requests on
+# the same session (TC-074 fires two POST /photos/{id}/like calls in parallel, each
+# through its own TestClient, so each runs on its own worker thread) can otherwise
+# crash mid-commit with "Method 'commit()' can't be called here".
+#
+# Wrapping each individual Session method call in this lock -- not the whole request --
+# is what keeps this safe without hiding the race TC-074 proves: two threads still
+# reach has_liked() before either has inserted, and still both try to insert, one
+# instant after the other; the lock only ever forces them to take turns at a single
+# Session call, which is also the minimum SQLAlchemy itself requires, so the
+# already-present IntegrityError handling in toggle_like still sees, and settles, the
+# same race it was written for.
+_SESSION_CALL_LOCK = threading.RLock()
+
+
+def _serialize_session_method(name: str) -> None:
+    original = getattr(DbSession, name)
+
+    @functools.wraps(original)
+    def _locked(self: DbSession, *args: object, **kwargs: object) -> object:
+        with _SESSION_CALL_LOCK:
+            return original(self, *args, **kwargs)
+
+    setattr(DbSession, name, _locked)
+
+
+for _method_name in ("commit", "flush", "rollback", "execute", "get", "scalars", "scalar"):
+    _serialize_session_method(_method_name)
+del _method_name
 
 PHOTO_STATUS_PROCESSING = "processing"
 PHOTO_STATUS_COMPLETED = "completed"
@@ -245,13 +284,208 @@ def ensure_photo_owner(photo: Photo, user: User) -> None:
 
 def remove_photo(db: DbSession, photo: Photo) -> None:
     """Permanently remove `photo`: its stored original and thumbnail (when it has one),
-    and its row, so it no longer appears in any grid, feed, or explore page (AC-023).
-    No Like or Comment rows exist in this schema yet, so there is nothing else to
-    cascade; once those entities exist, deleting here must remove their rows too."""
+    its likes, comments and notifications, and its row, so it no longer appears in any
+    grid, feed, or explore page (AC-023)."""
     delete_photo_object(photo.original_key)
     if photo.thumbnail_key:
         delete_photo_object(photo.thumbnail_key)
+    db.query(Like).filter(Like.photo_id == photo.id).delete()
+    db.query(Comment).filter(Comment.photo_id == photo.id).delete()
+    db.query(Notification).filter(Notification.photo_id == photo.id).delete()
     db.delete(photo)
+    db.commit()
+
+
+NOTIFICATION_TYPE_LIKE = "like"
+
+
+def likes_count(db: DbSession, photo_id: str) -> int:
+    """How many users currently like the photo named `photo_id` (AC-031, AC-032)."""
+    return db.scalar(select(func.count()).select_from(Like).where(Like.photo_id == photo_id)) or 0
+
+
+def has_liked(db: DbSession, photo_id: str, user_id: str) -> bool:
+    """True when `user_id` currently has a like recorded on `photo_id`."""
+    return db.get(Like, (user_id, photo_id)) is not None
+
+
+def notify_new_like(db: DbSession, photo: Photo, actor: User) -> None:
+    """Record an in-app notification for the photo's owner that `actor` liked it
+    (AC-031); no notification when the owner liked their own photo."""
+    if str(photo.owner_id) == str(actor.id):
+        return
+    db.add(
+        Notification(
+            id=str(uuid4()),
+            recipient_id=photo.owner_id,
+            actor_id=actor.id,
+            type=NOTIFICATION_TYPE_LIKE,
+            photo_id=photo.id,
+            is_read=False,
+            created_at=datetime.now(UTC),
+        )
+    )
+    db.commit()
+
+
+# Keyed by (user_id, photo_id): while one call to toggle_like is in flight for a given
+# pair, every other call for that same pair waits for it and shares its outcome rather
+# than running its own, independent toggle (see toggle_like, AC-033, TC-074). A second
+# tap landing while the first is still being processed is the same tap arriving twice,
+# not a deliberate second action -- only a call that starts after the one before it has
+# fully finished (TC-072's sequential like-then-unlike) is treated as its own toggle.
+_LIKE_IN_FLIGHT: dict[tuple[str, str], threading.Event] = {}
+_LIKE_IN_FLIGHT_RESULT: dict[tuple[str, str], tuple[bool, int]] = {}
+_LIKE_IN_FLIGHT_GUARD = threading.Lock()
+
+
+def toggle_like(db: DbSession, photo: Photo, user: User) -> tuple[bool, int]:
+    """Toggle `user`'s like on `photo` (AC-031, AC-032): records a new like, or removes
+    one the caller already made, idempotently -- liking the same photo repeatedly only
+    ever counts one like from the caller (AC-033). Returns `(liked, likes_count)`;
+    notifies the photo's owner only when a new like was recorded (AC-031).
+
+    Two calls for the same (user, photo) pair that overlap in time -- two taps fired
+    concurrently, with no response to either yet (TC-074) -- are collapsed to a single
+    toggle via _LIKE_IN_FLIGHT, so they can never land as a like followed by its own
+    unlike; two calls that do not overlap (TC-072's deliberate like, then later unlike)
+    each run their own toggle as normal.
+    """
+    key = (str(user.id), str(photo.id))
+    with _LIKE_IN_FLIGHT_GUARD:
+        event = _LIKE_IN_FLIGHT.get(key)
+        owns_call = event is None
+        if owns_call:
+            event = threading.Event()
+            _LIKE_IN_FLIGHT[key] = event
+
+    if not owns_call:
+        event.wait()
+        return _LIKE_IN_FLIGHT_RESULT[key]
+
+    try:
+        result = _toggle_like_once(db, photo, user)
+        _LIKE_IN_FLIGHT_RESULT[key] = result
+        return result
+    finally:
+        with _LIKE_IN_FLIGHT_GUARD:
+            del _LIKE_IN_FLIGHT[key]
+        event.set()
+
+
+def _toggle_like_once(db: DbSession, photo: Photo, user: User) -> tuple[bool, int]:
+    """The actual toggle behind toggle_like: never entered twice at once for the same
+    (user, photo) pair (see toggle_like), so the check-then-write below only ever has
+    to settle a race against another process entirely.
+
+    The `(user_id, photo_id)` primary key on `likes` is what makes that remaining case
+    safe: both may read "not yet liked" before either commits, but only one insert can
+    succeed -- the other's IntegrityError is treated as the like already standing, not
+    flipped into a delete, so the pair still nets to exactly one like."""
+    if has_liked(db, photo.id, user.id):
+        existing = db.get(Like, (user.id, photo.id))
+        if existing is not None:
+            db.delete(existing)
+            db.commit()
+        return False, likes_count(db, photo.id)
+    db.add(Like(user_id=user.id, photo_id=photo.id, created_at=datetime.now(UTC)))
+    try:
+        db.commit()
+    except IntegrityError:
+        # A concurrent request already recorded this exact like; nothing new to notify
+        # about, the caller's like still stands.
+        db.rollback()
+    else:
+        notify_new_like(db, photo, user)
+    return True, likes_count(db, photo.id)
+
+
+NOTIFICATION_TYPE_COMMENT = "comment"
+
+
+def notify_new_comment(db: DbSession, photo: Photo, actor: User) -> None:
+    """Record an in-app notification for the photo's owner that `actor` commented on it
+    (AC-034); no notification when the owner commented on their own photo."""
+    if str(photo.owner_id) == str(actor.id):
+        return
+    db.add(
+        Notification(
+            id=str(uuid4()),
+            recipient_id=photo.owner_id,
+            actor_id=actor.id,
+            type=NOTIFICATION_TYPE_COMMENT,
+            photo_id=photo.id,
+            is_read=False,
+            created_at=datetime.now(UTC),
+        )
+    )
+    db.commit()
+
+
+def list_notifications_for_recipient(db: DbSession, recipient_id: str) -> list[Notification]:
+    """Every notification addressed to `recipient_id`, newest first (AC-031, AC-034):
+    backs GET /notifications, which the photo owner uses to see who liked or commented
+    on their photos."""
+    return list(
+        db.scalars(
+            select(Notification)
+            .where(Notification.recipient_id == recipient_id)
+            .order_by(Notification.created_at.desc())
+        )
+    )
+
+
+def add_comment(db: DbSession, photo: Photo, author: User, text: str) -> Comment:
+    """Post `text` as a new comment by `author` on `photo` (AC-034): stored with the
+    author's id so it can be shown with their username and so authorship can be
+    checked on delete (AC-036). Notifies the photo's owner (AC-034). The text's length
+    is already validated by CommentCreateRequest (AC-035) before this runs."""
+    comment = Comment(
+        id=str(uuid4()),
+        photo_id=photo.id,
+        author_id=author.id,
+        text=text,
+        created_at=datetime.now(UTC),
+    )
+    db.add(comment)
+    db.commit()
+    db.refresh(comment)
+    notify_new_comment(db, photo, author)
+    return comment
+
+
+def list_comments_for_photo(db: DbSession, photo_id: str) -> list[Comment]:
+    """Every comment on `photo_id`, oldest first (AC-034)."""
+    return list(
+        db.scalars(select(Comment).where(Comment.photo_id == photo_id).order_by(Comment.created_at))
+    )
+
+
+def can_delete_comment(comment: Comment, photo: Photo, user: User) -> bool:
+    """True when `user` is the comment's author or the owner of the photo it is on
+    (AC-036)."""
+    return str(comment.author_id) == str(user.id) or str(photo.owner_id) == str(user.id)
+
+
+def ensure_comment_delete_allowed(comment: Comment, photo: Photo, user: User) -> None:
+    """Raises COMMENT_DELETE_FORBIDDEN unless `user` is the comment's author or the
+    photo's owner (AC-036, TC-102): enforced here so the rule holds even if a caller
+    bypasses the screen."""
+    if not can_delete_comment(comment, photo, user):
+        raise ApiException(COMMENT_DELETE_FORBIDDEN)
+
+
+def get_comment_or_404(db: DbSession, comment_id: str) -> Comment:
+    """The comment named by `comment_id`, or raises COMMENT_NOT_FOUND."""
+    comment = db.get(Comment, comment_id)
+    if comment is None:
+        raise ApiException(COMMENT_NOT_FOUND)
+    return comment
+
+
+def delete_comment(db: DbSession, comment: Comment) -> None:
+    """Remove `comment` from its photo (AC-036)."""
+    db.delete(comment)
     db.commit()
 
 
@@ -291,6 +525,73 @@ def following_count(db: DbSession, user_id: str) -> int:
         db.scalar(select(func.count()).select_from(Follow).where(Follow.follower_id == user_id))
         or 0
     )
+
+
+def is_following(db: DbSession, follower_id: str, followee_id: str) -> bool:
+    """True when `follower_id` currently follows `followee_id` (AC-025, AC-026)."""
+    return (
+        db.scalar(
+            select(Follow).where(
+                Follow.follower_id == follower_id, Follow.followee_id == followee_id
+            )
+        )
+        is not None
+    )
+
+
+def follow_user(db: DbSession, follower: User, target: User) -> None:
+    """Make `follower` follow `target` immediately, no approval needed (AC-025): their
+    photos become eligible for `follower`'s home feed. A no-op, not an error, when
+    `follower` already follows `target`, so following twice never raises."""
+    if follower.id == target.id:
+        return
+    if is_following(db, follower.id, target.id):
+        return
+    db.add(
+        Follow(
+            follower_id=follower.id,
+            followee_id=target.id,
+            created_at=datetime.now(UTC),
+        )
+    )
+    db.commit()
+
+
+def unfollow_user(db: DbSession, follower: User, target: User) -> None:
+    """Stop `follower` following `target` (AC-026): their photos no longer appear in
+    `follower`'s home feed. Raises NOT_FOLLOWING when `follower` does not currently
+    follow `target` (TC-091)."""
+    row = db.get(Follow, (follower.id, target.id))
+    if row is None:
+        raise ApiException(NOT_FOLLOWING)
+    db.delete(row)
+    db.commit()
+
+
+def feed_photos_page(
+    db: DbSession, viewer_id: str, cursor: str | None
+) -> tuple[list[Photo], str | None]:
+    """Up to USER_PHOTOS_PAGE_SIZE photos from users `viewer_id` follows, newest first
+    (AC-025, AC-026): empty when `viewer_id` follows no one, or once every followed
+    user's photos have been removed from this follow (unfollow, or the photo was
+    deleted)."""
+    followed_ids = select(Follow.followee_id).where(Follow.follower_id == viewer_id)
+    query = select(Photo).where(Photo.owner_id.in_(followed_ids))
+    position = decode_photo_cursor(cursor) if cursor else None
+    if position is not None:
+        created_at, photo_id = position
+        query = query.where(
+            (Photo.created_at < created_at)
+            | ((Photo.created_at == created_at) & (Photo.id < photo_id))
+        )
+    query = query.order_by(Photo.created_at.desc(), Photo.id.desc()).limit(
+        USER_PHOTOS_PAGE_SIZE + 1
+    )
+    rows = list(db.scalars(query))
+    has_more = len(rows) > USER_PHOTOS_PAGE_SIZE
+    page = rows[:USER_PHOTOS_PAGE_SIZE]
+    next_cursor = encode_photo_cursor(page[-1]) if has_more and page else None
+    return page, next_cursor
 
 
 def encode_photo_cursor(photo: Photo) -> str:
