@@ -431,3 +431,31 @@ class ReportResponse(ApiModel):
     reason: str | None = None
     already_reported: bool = False
     message: str = "Report recorded. Thank you."
+
+
+class ModerationQueueItem(ApiModel):
+    """One reported item in the admin moderation queue (AC-047): either a photo or a
+    comment, its report reason and how many distinct users have reported it."""
+
+    report_id: str
+    target_type: str
+    photo_id: str | None = None
+    comment_id: str | None = None
+    reason: str | None = None
+    reporter_count: int = 0
+    created_at: str
+
+
+class ModerationQueueResponse(ApiModel):
+    """What GET /admin/moderation/queue returns: every unresolved reported photo and
+    comment, with its reason and reporter count (AC-047)."""
+
+    items: list[ModerationQueueItem] = []
+
+
+class ModerationRemoveResponse(ApiModel):
+    """What POST /admin/moderation/{report_id}/remove returns once the reported content
+    is removed everywhere and its report resolved (AC-049)."""
+
+    report_id: str
+    message: str = "Content removed and report resolved."

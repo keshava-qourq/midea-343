@@ -191,6 +191,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/moderation/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Moderation Queue
+         * @description List every unresolved reported photo and comment, with its reason and reporter
+         *     count, for admin review (AC-047). Denied to a non-admin caller by `current_admin`
+         *     (AC-048, NFR-006).
+         */
+        get: operations["get_moderation_queue_admin_moderation_queue_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/moderation/{report_id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove Reported Content
+         * @description Remove the content named by the report `report_id` everywhere in the app and
+         *     resolve the report (AC-049). Denied to a non-admin caller by `current_admin`
+         *     (AC-048, NFR-006).
+         */
+        post: operations["remove_reported_content_admin_moderation__report_id__remove_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/photos": {
         parameters: {
             query?: never;
@@ -782,6 +826,56 @@ export interface components {
             /**
              * Message
              * @default Signed out.
+             */
+            message: string;
+        };
+        /**
+         * ModerationQueueItem
+         * @description One reported item in the admin moderation queue (AC-047): either a photo or a
+         *     comment, its report reason and how many distinct users have reported it.
+         */
+        ModerationQueueItem: {
+            /** Reportid */
+            reportId: string;
+            /** Targettype */
+            targetType: string;
+            /** Photoid */
+            photoId?: string | null;
+            /** Commentid */
+            commentId?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Reportercount
+             * @default 0
+             */
+            reporterCount: number;
+            /** Createdat */
+            createdAt: string;
+        };
+        /**
+         * ModerationQueueResponse
+         * @description What GET /admin/moderation/queue returns: every unresolved reported photo and
+         *     comment, with its reason and reporter count (AC-047).
+         */
+        ModerationQueueResponse: {
+            /**
+             * Items
+             * @default []
+             */
+            items: components["schemas"]["ModerationQueueItem"][];
+        };
+        /**
+         * ModerationRemoveResponse
+         * @description What POST /admin/moderation/{report_id}/remove returns once the reported content
+         *     is removed everywhere and its report resolved (AC-049).
+         */
+        ModerationRemoveResponse: {
+            /** Reportid */
+            reportId: string;
+            /**
+             * Message
+             * @default Content removed and report resolved.
              */
             message: string;
         };
@@ -1465,6 +1559,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BanUserResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_moderation_queue_admin_moderation_queue_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModerationQueueResponse"];
+                };
+            };
+        };
+    };
+    remove_reported_content_admin_moderation__report_id__remove_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModerationRemoveResponse"];
+                };
+            };
+            /** @description This report does not exist or has already been resolved. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Validation Error */

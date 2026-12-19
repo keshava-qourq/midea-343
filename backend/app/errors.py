@@ -132,3 +132,11 @@ CANNOT_REPORT_OWN_CONTENT = ApiError(
 )
 """Returned by POST /reports when the caller created the photo or comment they are
 trying to report (TC-130, TC-131)."""
+
+REPORT_NOT_FOUND = ApiError(
+    code="REPORT_NOT_FOUND",
+    status=404,
+    message="This report does not exist or has already been resolved.",
+)
+"""Returned by POST /admin/moderation/{report_id}/remove when no such unresolved report
+exists."""

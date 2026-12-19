@@ -33,6 +33,7 @@ from app.errors import (
     NOT_FOLLOWING,
     PHOTO_DELETE_FORBIDDEN,
     PHOTO_NOT_FOUND,
+    REPORT_NOT_FOUND,
     USER_NOT_FOUND,
     ApiError,
     ApiException,
@@ -844,6 +845,89 @@ def create_report(
         raise
     db.refresh(report)
     return report, False
+
+
+@dataclass
+class ModerationQueueEntry:
+    """One reported item for GET /admin/moderation/queue (AC-047): a photo or comment
+    still present in the app, with its earliest report's reason and how many distinct
+    users have reported it."""
+
+    report_id: str
+    target_type: str
+    photo_id: str | None
+    comment_id: str | None
+    reason: str | None
+    reporter_count: int
+    created_at: datetime
+
+
+def _naive(value: datetime) -> datetime:
+    """`value` with any timezone offset dropped, so two timestamps compare even when one
+    came back from a database (SQLite, in the unit tests) that does not round-trip the
+    offset `DateTime(timezone=True)` was given."""
+    return value.replace(tzinfo=None) if value.tzinfo is not None else value
+
+
+def list_moderation_queue(db: DbSession) -> list[ModerationQueueEntry]:
+    """Every reported photo and comment that still exists, grouped by the item reported
+    (AC-047): a report naming content already removed is never listed, since
+    resolve_report deletes every report of an item together with the item itself."""
+    reports = list(db.scalars(select(Report).order_by(Report.created_at)))
+    groups: dict[tuple[str, str | None, str | None], list[Report]] = {}
+    for report in reports:
+        key = (report.target_type, report.photo_id, report.comment_id)
+        groups.setdefault(key, []).append(report)
+
+    entries: list[ModerationQueueEntry] = []
+    for (target_type, photo_id, comment_id), group in groups.items():
+        if target_type == REPORT_TARGET_PHOTO:
+            if db.get(Photo, photo_id) is None:
+                continue
+        elif db.get(Comment, comment_id) is None:
+            continue
+        representative = min(group, key=lambda r: _naive(r.created_at))
+        entries.append(
+            ModerationQueueEntry(
+                report_id=representative.id,
+                target_type=target_type,
+                photo_id=photo_id,
+                comment_id=comment_id,
+                reason=representative.reason,
+                reporter_count=len(group),
+                created_at=representative.created_at,
+            )
+        )
+    entries.sort(key=lambda entry: _naive(entry.created_at))
+    return entries
+
+
+def get_report_or_404(db: DbSession, report_id: str) -> Report:
+    """The report named by `report_id`, or raises REPORT_NOT_FOUND (AC-049)."""
+    report = db.get(Report, report_id)
+    if report is None:
+        raise ApiException(REPORT_NOT_FOUND)
+    return report
+
+
+def resolve_report(db: DbSession, report: Report) -> None:
+    """Remove the photo or comment `report` names everywhere in the app, and resolve
+    every report of that same item -- not only `report` itself -- so the moderation
+    queue never shows a stale entry for content that is already gone (AC-049). The
+    report rows are deleted before the content, so a database that enforces the foreign
+    key never rejects the content's removal."""
+    if report.target_type == REPORT_TARGET_PHOTO:
+        photo = db.get(Photo, report.photo_id)
+        db.query(Report).filter(Report.photo_id == report.photo_id).delete()
+        db.commit()
+        if photo is not None:
+            remove_photo(db, photo)
+    else:
+        comment = db.get(Comment, report.comment_id)
+        db.query(Report).filter(Report.comment_id == report.comment_id).delete()
+        db.commit()
+        if comment is not None:
+            delete_comment(db, comment)
 
 
 def send_password_reset_email(to_email: str, token: str) -> None:
