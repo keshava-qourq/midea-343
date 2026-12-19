@@ -309,13 +309,15 @@ export default function Screen() {
     if (f.type !== "image/jpeg" && f.type !== "image/png") {
       setErr("That file is " + (f.type || "an unknown type") + ". Upload a JPG or PNG.");
       e.target.value = "";
-      forAvatar ? setAvatarDraft(null) : setFile(null);
+      if (forAvatar) setAvatarDraft(null);
+      else setFile(null);
       return;
     }
     if (f.size > 5 * 1024 * 1024) {
       setErr("That file is " + mb(f.size) + " MB. The limit is 5 MB.");
       e.target.value = "";
-      forAvatar ? setAvatarDraft(null) : setFile(null);
+      if (forAvatar) setAvatarDraft(null);
+      else setFile(null);
       return;
     }
     setErr("");

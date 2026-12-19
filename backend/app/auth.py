@@ -248,6 +248,13 @@ def current_user(
     return user
 
 
+def current_admin(user: Annotated[User, Depends(current_user)]) -> User:
+    """The signed-in user, refused with 403 unless their role is `ADMIN_ROLE`."""
+    if user.role != ADMIN_ROLE:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Admins only.")
+    return user
+
+
 @router.get("/me")
 def me(user: Annotated[User, Depends(current_user)]) -> CurrentUser:
     return CurrentUser(id=str(getattr(user, _KEY)), email=user.email, role=user.role)
