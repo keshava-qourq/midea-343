@@ -457,6 +457,110 @@
         }
       }
     },
+    "/me/profile": {
+      "patch": {
+        "tags": [
+          "Profile"
+        ],
+        "summary": "Update Profile",
+        "description": "Save the caller's new bio (AC-014): `ProfileUpdateRequest` has already rejected\nanything over BIO_MAX_LENGTH, stating the limit, before this handler runs.",
+        "operationId": "update_profile_me_profile_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/me/avatar": {
+      "post": {
+        "tags": [
+          "Profile"
+        ],
+        "summary": "Upload Avatar",
+        "description": "Store the uploaded JPG/PNG avatar in S3 and update the caller's avatar reference\n(AC-013); a file that is not JPG/PNG or is too large is rejected with\nINVALID_AVATAR_FILE, leaving the previous avatar untouched (TC-042, TC-043).",
+        "operationId": "upload_avatar_me_avatar_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_avatar_me_avatar_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Only JPG and PNG files up to 5MB are allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -491,6 +595,20 @@
         "type": "object",
         "title": "BanUserResponse"
       },
+      "Body_upload_avatar_me_avatar_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_avatar_me_avatar_post"
+      },
       "Body_upload_photo_photos_post": {
         "properties": {
           "file": {
@@ -524,6 +642,33 @@
           "role": {
             "type": "string",
             "title": "Role"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          },
+          "bio": {
+            "type": "string",
+            "title": "Bio",
+            "default": ""
+          },
+          "avatarUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatarurl"
           }
         },
         "type": "object",
@@ -820,6 +965,56 @@
         ],
         "title": "PhotoUploadResponse",
         "description": "What POST /photos returns once the original is stored in S3 (AC-019): the new\nphoto's id and its processing status, so the caller can poll GET /photos/{id} until\nthe thumbnail and EXIF stripping finish (AC-022, NFR-008, NFR-009)."
+      },
+      "ProfileResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "bio": {
+            "type": "string",
+            "title": "Bio"
+          },
+          "avatarUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatarurl"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "bio"
+        ],
+        "title": "ProfileResponse",
+        "description": "What PATCH /me/profile and POST /me/avatar return: the caller's own profile with\nits current avatar and bio (AC-013, AC-014). `avatar_url` is None when no avatar has\never been uploaded, in which case the public profile shows a default placeholder\ninstead (AC-015)."
+      },
+      "ProfileUpdateRequest": {
+        "properties": {
+          "bio": {
+            "type": "string",
+            "maxLength": 150,
+            "title": "Bio"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bio"
+        ],
+        "title": "ProfileUpdateRequest",
+        "description": "Body of PATCH /me/profile: the new bio to save (AC-013).\n\nA bio longer than BIO_MAX_LENGTH is rejected here, as a standard FastAPI 422\nvalidation error whose message states the length limit, before any handler runs\n(AC-014)."
       },
       "SignupRequest": {
         "properties": {

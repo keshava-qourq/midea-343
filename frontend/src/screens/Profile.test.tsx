@@ -149,3 +149,108 @@ describe("Profile photo upload", () => {
     expect(post).toHaveBeenCalled();
   });
 });
+
+describe("Profile edit: avatar and bio", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("[AC-015] shows a default placeholder avatar when none is set", () => {
+    renderProfile();
+
+    const avatar = screen.getByTestId("profile-avatar");
+    expect(avatar.querySelector("img")).toBeNull();
+  });
+
+  it("[AC-013] uploads an avatar and saves a bio, then shows what the server returned", async () => {
+    const post = vi.spyOn(api, "POST").mockResolvedValue({
+      data: {
+        id: "u-1",
+        username: "priya.r",
+        bio: "",
+        avatar_url: "https://cdn.example.com/avatar.jpg",
+      },
+      error: undefined,
+      response: new Response(),
+    });
+    const patch = vi.spyOn(api, "PATCH").mockResolvedValue({
+      data: {
+        id: "u-1",
+        username: "priya.r",
+        bio: "Street photographer in Bengaluru.",
+        avatar_url: "https://cdn.example.com/avatar.jpg",
+      },
+      error: undefined,
+      response: new Response(),
+    });
+
+    renderProfile();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: /Edit profile/i }));
+    await user.upload(screen.getByLabelText("Avatar image"), jpgFile("avatar.jpg"));
+
+    const bioField = screen.getByLabelText("Bio, 150 characters or fewer");
+    await user.clear(bioField);
+    await user.type(bioField, "Street photographer in Bengaluru.");
+
+    await user.click(screen.getByRole("button", { name: /Save profile/i }));
+
+    expect(post).toHaveBeenCalledWith(
+      "/me/avatar",
+      expect.objectContaining({ body: expect.objectContaining({ file: expect.any(File) }) }),
+    );
+    expect(patch).toHaveBeenCalledWith("/me/profile", {
+      body: { bio: "Street photographer in Bengaluru." },
+    });
+
+    expect(await screen.findByText("Street photographer in Bengaluru.")).toBeInTheDocument();
+
+    const avatar = screen.getByTestId("profile-avatar");
+    await waitFor(() => expect(avatar.querySelector("img")).not.toBeNull());
+    expect(avatar.querySelector("img")?.getAttribute("src")).toBe(
+      "https://cdn.example.com/avatar.jpg",
+    );
+  });
+
+  it("[AC-014] rejects a bio longer than 150 characters without calling the server", async () => {
+    const patch = vi.spyOn(api, "PATCH");
+    renderProfile();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: /Edit profile/i }));
+    const bioField = screen.getByLabelText("Bio, 150 characters or fewer");
+    await user.clear(bioField);
+    await user.type(bioField, "a".repeat(151));
+    await user.click(screen.getByRole("button", { name: /Save profile/i }));
+
+    expect(
+      await screen.findByText("Your bio is 151 characters. The limit is 150, so remove 1."),
+    ).toBeInTheDocument();
+    expect(patch).not.toHaveBeenCalled();
+  });
+
+  it("[AC-014] shows the server's rejection message when the bio save is refused", async () => {
+    vi.spyOn(api, "PATCH").mockResolvedValue({
+      data: undefined,
+      error: {
+        code: "bio_too_long",
+        message: "Your bio is too long. The limit is 150 characters.",
+      },
+      response: new Response(),
+    });
+
+    renderProfile();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: /Edit profile/i }));
+    const bioField = screen.getByLabelText("Bio, 150 characters or fewer");
+    await user.clear(bioField);
+    await user.type(bioField, "A short, valid bio.");
+    await user.click(screen.getByRole("button", { name: /Save profile/i }));
+
+    expect(
+      await screen.findByText("Your bio is too long. The limit is 150 characters."),
+    ).toBeInTheDocument();
+  });
+});

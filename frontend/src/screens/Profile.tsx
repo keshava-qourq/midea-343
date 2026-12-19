@@ -8,6 +8,7 @@ import { brand } from "@/lib/brand";
 import { useNavigate } from "@/lib/navigate";
 import { DataForm, DataList } from "@/blocks";
 import { PhotoUpload } from "@/blocks/photo-upload";
+import { api } from "@/api/client";
 
 const { Button, Label, Select, Avatar, Stat, Empty } = UI;
 
@@ -57,10 +58,9 @@ const PROFILES = {
 const SELF_START = {
   username: "priya.r",
   display_name: "Priya Raghunathan",
-  bio: "Street photographer in Bengaluru. Portra 400, mostly mornings. Prints at cost for anyone who asks.",
   joined: "Joined March 2024",
-  avatar: null,
 };
+const BIO_MAX_LENGTH = 150;
 const PHOTOS_START = {
   "priya.r": [
     {
@@ -245,9 +245,12 @@ export default function Screen() {
   const [grid, setGrid] = React.useState("ready");
   const [failed, setFailed] = React.useState({ "hanne.sorensen": true });
   const [editing, setEditing] = React.useState(false);
+  const [bio, setBio] = React.useState("");
+  const [avatarUrl, setAvatarUrl] = React.useState(null);
   const [bioError, setBioError] = React.useState("");
   const [avatarDraft, setAvatarDraft] = React.useState(null);
   const [avatarError, setAvatarError] = React.useState("");
+  const [saving, setSaving] = React.useState(false);
   const [pending, setPending] = React.useState(null);
   const [notice, setNotice] = React.useState(null);
   const [synced, setSynced] = React.useState("4 minutes ago");
@@ -268,7 +271,7 @@ export default function Screen() {
   }, [pending]);
 
   const isSelf = who === "priya.r";
-  const prof = isSelf ? self : PROFILES[who];
+  const prof = isSelf ? { ...self, bio, avatar: avatarUrl } : PROFILES[who];
   const list = photos[who] || [];
   const c = counts[who];
   const months = uploads[who];
@@ -315,7 +318,7 @@ export default function Screen() {
       return;
     }
     setAvatarError("");
-    setAvatarDraft({ name: f.name, url: URL.createObjectURL(f) });
+    setAvatarDraft(f);
   };
 
   const handleUploaded = (photo) => {
@@ -352,33 +355,61 @@ export default function Screen() {
     setPending(null);
   };
 
-  const saveProfile = (values) => {
-    const bio = (values.bio || "").trim();
-    if (bio.length > 160) {
+  const saveProfile = async (values) => {
+    const newBio = (values.bio || "").trim();
+    if (newBio.length > BIO_MAX_LENGTH) {
       setBioError(
         "Your bio is " +
-          bio.length +
-          " characters. The limit is 160, so remove " +
-          (bio.length - 160) +
+          newBio.length +
+          " characters. The limit is " +
+          BIO_MAX_LENGTH +
+          ", so remove " +
+          (newBio.length - BIO_MAX_LENGTH) +
           ".",
       );
       return;
     }
     setBioError("");
-    setSelf({
-      ...self,
-      display_name: (values.display_name || self.display_name).trim(),
-      bio,
-      avatar: avatarDraft ? avatarDraft.url : self.avatar,
+    setAvatarError("");
+    setSaving(true);
+    setSelf({ ...self, display_name: (values.display_name || self.display_name).trim() });
+
+    if (avatarDraft) {
+      const { data, error: avatarErr } = await api.POST("/me/avatar", {
+        body: { file: avatarDraft },
+        bodySerializer(body) {
+          const form = new FormData();
+          form.append("file", body.file);
+          return form;
+        },
+      });
+      if (avatarErr) {
+        setSaving(false);
+        setAvatarError(avatarErr.message ?? "That avatar could not be saved.");
+        return;
+      }
+      setAvatarUrl(data.avatar_url ?? null);
+      setBio(data.bio ?? "");
+      setAvatarDraft(null);
+    }
+
+    const { data, error: bioErr } = await api.PATCH("/me/profile", {
+      body: { bio: newBio },
     });
+    setSaving(false);
+    if (bioErr) {
+      setBioError(bioErr.message ?? "Your bio is too long. Shorten it and try again.");
+      return;
+    }
+    setBio(data.bio ?? newBio);
+    setAvatarUrl((data.avatar_url ?? undefined) !== undefined ? data.avatar_url : avatarUrl);
     setEditing(false);
     setNotice({
       tone: "success",
       text: avatarDraft
-        ? "Profile saved. Your new avatar is stored and live on your grid."
+        ? "Profile saved. Your new avatar is stored and live on your profile."
         : "Profile saved. Your bio is live on your profile.",
     });
-    setAvatarDraft(null);
   };
 
   const items = list.map((p, i) => ({
@@ -418,7 +449,9 @@ export default function Screen() {
         style={{ borderColor: line }}
       >
         <div className="flex items-center gap-3">
-          <Avatar name={prof.display_name} src={prof.avatar || undefined} className="h-16 w-16" />
+          <span data-testid="profile-avatar">
+            <Avatar name={prof.display_name} src={prof.avatar || undefined} className="h-16 w-16" />
+          </span>
           <div>
             <h1
               className="text-[20px] font-semibold leading-tight"
@@ -661,10 +694,14 @@ export default function Screen() {
                 <DataForm
                   fields={[
                     { key: "display_name", label: "Display name", required: true },
-                    { key: "bio", label: "Bio, 160 characters or fewer", type: "textarea" },
+                    {
+                      key: "bio",
+                      label: "Bio, " + BIO_MAX_LENGTH + " characters or fewer",
+                      type: "textarea",
+                    },
                   ]}
-                  defaultValues={{ display_name: self.display_name, bio: self.bio }}
-                  submitLabel="Save profile"
+                  defaultValues={{ display_name: self.display_name, bio }}
+                  submitLabel={saving ? "Saving profile" : "Save profile"}
                   onSubmit={saveProfile}
                 />
               </div>

@@ -45,3 +45,9 @@ Photo upload (US-006) reads:
   on local disk instead (under `PHOTO_STORAGE_DIR`, a temporary folder by default).
 - `PHOTO_PROCESSING_DELAY_SECONDS` -- how long the thumbnail/EXIF-stripping background
   job takes before a photo's status becomes `completed` (default 1.5 seconds).
+
+Avatar upload (US-004) reuses the same `PHOTOS_S3_BUCKET`/`PHOTOS_S3_ENDPOINT_URL`/
+`PHOTO_STORAGE_DIR` settings as photo upload: an avatar is stored under `avatars/` in
+the same bucket (or the same local folder when `PHOTOS_S3_BUCKET` is unset). A user who
+has never uploaded one has no avatar URL; the frontend shows a default placeholder
+instead (AC-015).

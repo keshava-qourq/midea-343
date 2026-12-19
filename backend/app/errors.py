@@ -77,3 +77,12 @@ PHOTO_NOT_FOUND = ApiError(
 )
 """Returned by GET /photos/{id} when the photo was removed or its owner has been
 banned."""
+
+INVALID_AVATAR_FILE = ApiError(
+    code="INVALID_AVATAR_FILE",
+    status=400,
+    message="Only JPG and PNG files up to 5MB are allowed.",
+)
+"""Returned by POST /me/avatar for a file that is not JPG/PNG or is larger than the
+allowed size alike (AC-013, TC-042, TC-043): the message states the allowed formats and
+size limit either way."""

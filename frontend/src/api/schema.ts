@@ -209,6 +209,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Profile
+         * @description Save the caller's new bio (AC-014): `ProfileUpdateRequest` has already rejected
+         *     anything over BIO_MAX_LENGTH, stating the limit, before this handler runs.
+         */
+        patch: operations["update_profile_me_profile_patch"];
+        trace?: never;
+    };
+    "/me/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Avatar
+         * @description Store the uploaded JPG/PNG avatar in S3 and update the caller's avatar reference
+         *     (AC-013); a file that is not JPG/PNG or is too large is rejected with
+         *     INVALID_AVATAR_FILE, leaving the previous avatar untouched (TC-042, TC-043).
+         */
+        post: operations["upload_avatar_me_avatar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -241,6 +284,14 @@ export interface components {
              */
             message: string;
         };
+        /** Body_upload_avatar_me_avatar_post */
+        Body_upload_avatar_me_avatar_post: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+        };
         /** Body_upload_photo_photos_post */
         Body_upload_photo_photos_post: {
             /**
@@ -259,6 +310,15 @@ export interface components {
             email: string;
             /** Role */
             role: string;
+            /** Username */
+            username?: string | null;
+            /**
+             * Bio
+             * @default
+             */
+            bio: string;
+            /** Avatarurl */
+            avatarUrl?: string | null;
         };
         /**
          * ErrorResponse
@@ -425,6 +485,35 @@ export interface components {
             caption: string;
             /** Createdat */
             createdAt: string;
+        };
+        /**
+         * ProfileResponse
+         * @description What PATCH /me/profile and POST /me/avatar return: the caller's own profile with
+         *     its current avatar and bio (AC-013, AC-014). `avatar_url` is None when no avatar has
+         *     ever been uploaded, in which case the public profile shows a default placeholder
+         *     instead (AC-015).
+         */
+        ProfileResponse: {
+            /** Id */
+            id: string;
+            /** Username */
+            username: string;
+            /** Bio */
+            bio: string;
+            /** Avatarurl */
+            avatarUrl?: string | null;
+        };
+        /**
+         * ProfileUpdateRequest
+         * @description Body of PATCH /me/profile: the new bio to save (AC-013).
+         *
+         *     A bio longer than BIO_MAX_LENGTH is rejected here, as a standard FastAPI 422
+         *     validation error whose message states the length limit, before any handler runs
+         *     (AC-014).
+         */
+        ProfileUpdateRequest: {
+            /** Bio */
+            bio: string;
         };
         /**
          * SignupRequest
@@ -799,6 +888,81 @@ export interface operations {
             };
             /** @description This photo does not exist or is no longer available. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_profile_me_profile_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_avatar_me_avatar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_avatar_me_avatar_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileResponse"];
+                };
+            };
+            /** @description Only JPG and PNG files up to 5MB are allowed. */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -17,8 +17,8 @@ from sendgrid import SendGridAPIClient
 from sendgrid.helpers.mail import Mail
 from sqlalchemy.orm import Session as DbSession
 
-from app.errors import INVALID_PHOTO_FILE, ApiException
-from app.models import Photo
+from app.errors import INVALID_AVATAR_FILE, INVALID_PHOTO_FILE, ApiError, ApiException
+from app.models import Photo, User
 
 SERVICES = {
     "redis-queue": "REDIS_URL",
@@ -84,15 +84,17 @@ def load_photo_object(key: str) -> bytes:
     return (_PHOTO_STORAGE_DIR / key).read_bytes()
 
 
-def validate_photo_upload(content_type: str | None, data: bytes) -> str:
-    """The file extension ("jpg"/"png") when `data` is a JPG or PNG of
-    MAX_PHOTO_BYTES or smaller (AC-019); raises INVALID_PHOTO_FILE otherwise, stating
-    the allowed formats and size limit either way (AC-020, TC-052, TC-053)."""
-    if len(data) > MAX_PHOTO_BYTES or not data:
-        raise ApiException(INVALID_PHOTO_FILE)
+def _validate_image_upload(
+    content_type: str | None, data: bytes, *, max_bytes: int, error: ApiError
+) -> str:
+    """The file extension ("jpg"/"png") when `data` is a JPG or PNG of `max_bytes` or
+    smaller; raises `error` otherwise, stating the allowed formats and size limit
+    either way."""
+    if len(data) > max_bytes or not data:
+        raise ApiException(error)
     allowed = _ALLOWED_PHOTO_TYPES.get((content_type or "").lower())
     if allowed is None:
-        raise ApiException(INVALID_PHOTO_FILE)
+        raise ApiException(error)
     ext, expected_format = allowed
     try:
         with Image.open(BytesIO(data)) as probe:
@@ -100,10 +102,42 @@ def validate_photo_upload(content_type: str | None, data: bytes) -> str:
         with Image.open(BytesIO(data)) as probe2:
             real_format = probe2.format
     except Exception as exc:  # not a readable image at all
-        raise ApiException(INVALID_PHOTO_FILE) from exc
+        raise ApiException(error) from exc
     if real_format != expected_format:
-        raise ApiException(INVALID_PHOTO_FILE)
+        raise ApiException(error)
     return ext
+
+
+def validate_photo_upload(content_type: str | None, data: bytes) -> str:
+    """The file extension ("jpg"/"png") when `data` is a JPG or PNG of
+    MAX_PHOTO_BYTES or smaller (AC-019); raises INVALID_PHOTO_FILE otherwise, stating
+    the allowed formats and size limit either way (AC-020, TC-052, TC-053)."""
+    return _validate_image_upload(
+        content_type, data, max_bytes=MAX_PHOTO_BYTES, error=INVALID_PHOTO_FILE
+    )
+
+
+MAX_AVATAR_BYTES = 5 * 1024 * 1024
+"""The largest JPG/PNG POST /me/avatar accepts (AC-013); larger is a 400 (TC-043)."""
+
+
+def validate_avatar_upload(content_type: str | None, data: bytes) -> str:
+    """The file extension ("jpg"/"png") when `data` is a JPG or PNG of
+    MAX_AVATAR_BYTES or smaller (AC-013); raises INVALID_AVATAR_FILE otherwise, stating
+    the allowed formats and size limit either way (TC-042, TC-043)."""
+    return _validate_image_upload(
+        content_type, data, max_bytes=MAX_AVATAR_BYTES, error=INVALID_AVATAR_FILE
+    )
+
+
+def avatar_url(user: User) -> str | None:
+    """The URL a caller's avatar is reachable at (AC-013), or None when they have never
+    uploaded one, in which case the public profile shows a default placeholder instead
+    (AC-015)."""
+    if not user.avatar_key:
+        return None
+    identifier = user.username or user.id
+    return f"/users/{identifier}/avatar/image"
 
 
 def strip_exif_and_thumbnail(data: bytes, image_format: str) -> tuple[bytes, bytes]:

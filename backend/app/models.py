@@ -11,6 +11,10 @@ PHOTO_CAPTION_COLUMN_LENGTH = 2200
 """Matches schemas.CAPTION_MAX_LENGTH (AC-019): the column never has to hold more than
 the API ever accepts."""
 
+BIO_COLUMN_LENGTH = 150
+"""Matches schemas.BIO_MAX_LENGTH (AC-014): the column never has to hold more than the
+API ever accepts."""
+
 
 class User(Base):
     __tablename__ = "users"
@@ -21,6 +25,9 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(50), nullable=False)
     banned: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    bio: Mapped[str] = mapped_column(String(BIO_COLUMN_LENGTH), nullable=False, default="")
+    avatar_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    avatar_content_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
 
 
 class Session(Base):

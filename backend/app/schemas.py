@@ -128,6 +128,33 @@ class ErrorResponse(ApiModel):
     message: str
 
 
+BIO_MAX_LENGTH = 150
+"""The longest bio PATCH /me/profile accepts (AC-014); longer is a 422 whose message
+states this limit (TC-045)."""
+
+
+class ProfileUpdateRequest(ApiModel):
+    """Body of PATCH /me/profile: the new bio to save (AC-013).
+
+    A bio longer than BIO_MAX_LENGTH is rejected here, as a standard FastAPI 422
+    validation error whose message states the length limit, before any handler runs
+    (AC-014)."""
+
+    bio: str = Field(max_length=BIO_MAX_LENGTH)
+
+
+class ProfileResponse(ApiModel):
+    """What PATCH /me/profile and POST /me/avatar return: the caller's own profile with
+    its current avatar and bio (AC-013, AC-014). `avatar_url` is None when no avatar has
+    ever been uploaded, in which case the public profile shows a default placeholder
+    instead (AC-015)."""
+
+    id: str
+    username: str
+    bio: str
+    avatar_url: str | None = None
+
+
 CAPTION_MAX_LENGTH = 2200
 """The longest caption POST /photos accepts (AC-019); longer is a 422 (TC-051)."""
 
