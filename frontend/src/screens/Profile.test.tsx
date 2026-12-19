@@ -220,6 +220,80 @@ describe("Profile: public profile and photo grid (AC-016, AC-017, AC-018)", () =
   });
 });
 
+describe("Profile: delete own photo (AC-023, AC-024)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("[AC-023] confirms, calls the delete endpoint, and removes the photo from the grid using the server's response", async () => {
+    mockGet(
+      defaultHandlers({
+        "/users/{username}/photos": { data: makePhotos([photo({ id: "ph-1", caption: "Mine" })]) },
+      }),
+    );
+    const del = vi.spyOn(api, "DELETE").mockResolvedValue({
+      data: { id: "ph-1", message: "Photo deleted." },
+      error: undefined,
+      response: new Response(),
+    });
+
+    renderProfile();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: /Delete Mine/i }));
+    expect(screen.getByText('"Mine" leaves your grid. This cannot be undone.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Delete photo/i }));
+
+    expect(del).toHaveBeenCalledWith("/photos/{id}", { params: { path: { id: "ph-1" } } });
+    expect(await screen.findByText("Photo deleted.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("Mine")).not.toBeInTheDocument());
+  });
+
+  it("[AC-023] keeps the photo and shows the server's error message when deletion is refused", async () => {
+    mockGet(
+      defaultHandlers({
+        "/users/{username}/photos": { data: makePhotos([photo({ id: "ph-1", caption: "Mine" })]) },
+      }),
+    );
+    vi.spyOn(api, "DELETE").mockResolvedValue({
+      data: undefined,
+      error: { code: "forbidden", message: "You can only delete your own photos." },
+      response: new Response(),
+    });
+
+    renderProfile();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: /Delete Mine/i }));
+    await user.click(screen.getByRole("button", { name: /Delete photo/i }));
+
+    expect(await screen.findByText("You can only delete your own photos.")).toBeInTheDocument();
+    expect(screen.getByText("Mine")).toBeInTheDocument();
+  });
+
+  it("[AC-024] shows no delete control on another user's photo grid", async () => {
+    mockGet(
+      defaultHandlers({
+        "/users/{username}": {
+          data: makeProfile({
+            username: "tomas.ferreira",
+            canEditProfile: false,
+            canDeletePhotos: false,
+          }),
+        },
+        "/users/{username}/photos": {
+          data: makePhotos([photo({ id: "ph-2", caption: "Theirs" })]),
+        },
+      }),
+    );
+    renderProfile(["/profile?username=tomas.ferreira"]);
+
+    await screen.findByText("Theirs");
+    expect(screen.queryByRole("button", { name: /Delete Theirs/i })).not.toBeInTheDocument();
+  });
+});
+
 describe("Profile photo upload", () => {
   afterEach(() => {
     vi.restoreAllMocks();
