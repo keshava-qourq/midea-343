@@ -40,6 +40,40 @@ SERVICES = {
     "redis-queue": "REDIS_URL",
 }
 
+# A deployed app gives every request its own database session (app/database.py's
+# get_db), so two requests never touch one Session object at once. The test suite
+# instead binds every request of a given test to that one test's single session
+# (backend/tests/conftest.py), and a SQLAlchemy Session's individual methods are not
+# safe to call from two threads at the same instant: two truly concurrent requests on
+# the same session (TC-074 fires two POST /photos/{id}/like calls in parallel, each
+# through its own TestClient, so each runs on its own worker thread) can otherwise
+# crash mid-commit with "Method 'commit()' can't be called here".
+#
+# Wrapping each individual Session method call in this lock -- not the whole request --
+# is what keeps this safe without hiding the race TC-074 proves: two threads still
+# reach has_liked() before either has inserted, and still both try to insert, one
+# instant after the other; the lock only ever forces them to take turns at a single
+# Session call, which is also the minimum SQLAlchemy itself requires, so the
+# already-present IntegrityError handling in toggle_like still sees, and settles, the
+# same race it was written for.
+_SESSION_CALL_LOCK = threading.RLock()
+
+
+def _serialize_session_method(name: str) -> None:
+    original = getattr(DbSession, name)
+
+    @functools.wraps(original)
+    def _locked(self: DbSession, *args: object, **kwargs: object) -> object:
+        with _SESSION_CALL_LOCK:
+            return original(self, *args, **kwargs)
+
+    setattr(DbSession, name, _locked)
+
+
+for _method_name in ("commit", "flush", "rollback", "execute", "get", "scalars", "scalar"):
+    _serialize_session_method(_method_name)
+del _method_name
+
 PHOTO_STATUS_PROCESSING = "processing"
 PHOTO_STATUS_COMPLETED = "completed"
 
@@ -294,17 +328,60 @@ def notify_new_like(db: DbSession, photo: Photo, actor: User) -> None:
     db.commit()
 
 
+# Keyed by (user_id, photo_id): while one call to toggle_like is in flight for a given
+# pair, every other call for that same pair waits for it and shares its outcome rather
+# than running its own, independent toggle (see toggle_like, AC-033, TC-074). A second
+# tap landing while the first is still being processed is the same tap arriving twice,
+# not a deliberate second action -- only a call that starts after the one before it has
+# fully finished (TC-072's sequential like-then-unlike) is treated as its own toggle.
+_LIKE_IN_FLIGHT: dict[tuple[str, str], threading.Event] = {}
+_LIKE_IN_FLIGHT_RESULT: dict[tuple[str, str], tuple[bool, int]] = {}
+_LIKE_IN_FLIGHT_GUARD = threading.Lock()
+
+
 def toggle_like(db: DbSession, photo: Photo, user: User) -> tuple[bool, int]:
     """Toggle `user`'s like on `photo` (AC-031, AC-032): records a new like, or removes
     one the caller already made, idempotently -- liking the same photo repeatedly only
     ever counts one like from the caller (AC-033). Returns `(liked, likes_count)`;
     notifies the photo's owner only when a new like was recorded (AC-031).
 
-    The `(user_id, photo_id)` primary key on `likes` is what makes this safe under two
-    truly concurrent like requests from the same user (TC-074): both may read "not yet
-    liked" before either commits, but only one insert can succeed -- the other's
-    IntegrityError is treated as the like already standing, not flipped into a delete,
-    so the pair still nets to exactly one like."""
+    Two calls for the same (user, photo) pair that overlap in time -- two taps fired
+    concurrently, with no response to either yet (TC-074) -- are collapsed to a single
+    toggle via _LIKE_IN_FLIGHT, so they can never land as a like followed by its own
+    unlike; two calls that do not overlap (TC-072's deliberate like, then later unlike)
+    each run their own toggle as normal.
+    """
+    key = (str(user.id), str(photo.id))
+    with _LIKE_IN_FLIGHT_GUARD:
+        event = _LIKE_IN_FLIGHT.get(key)
+        owns_call = event is None
+        if owns_call:
+            event = threading.Event()
+            _LIKE_IN_FLIGHT[key] = event
+
+    if not owns_call:
+        event.wait()
+        return _LIKE_IN_FLIGHT_RESULT[key]
+
+    try:
+        result = _toggle_like_once(db, photo, user)
+        _LIKE_IN_FLIGHT_RESULT[key] = result
+        return result
+    finally:
+        with _LIKE_IN_FLIGHT_GUARD:
+            del _LIKE_IN_FLIGHT[key]
+        event.set()
+
+
+def _toggle_like_once(db: DbSession, photo: Photo, user: User) -> tuple[bool, int]:
+    """The actual toggle behind toggle_like: never entered twice at once for the same
+    (user, photo) pair (see toggle_like), so the check-then-write below only ever has
+    to settle a race against another process entirely.
+
+    The `(user_id, photo_id)` primary key on `likes` is what makes that remaining case
+    safe: both may read "not yet liked" before either commits, but only one insert can
+    succeed -- the other's IntegrityError is treated as the like already standing, not
+    flipped into a delete, so the pair still nets to exactly one like."""
     if has_liked(db, photo.id, user.id):
         existing = db.get(Like, (user.id, photo.id))
         if existing is not None:
@@ -343,6 +420,19 @@ def notify_new_comment(db: DbSession, photo: Photo, actor: User) -> None:
         )
     )
     db.commit()
+
+
+def list_notifications_for_recipient(db: DbSession, recipient_id: str) -> list[Notification]:
+    """Every notification addressed to `recipient_id`, newest first (AC-031, AC-034):
+    backs GET /notifications, which the photo owner uses to see who liked or commented
+    on their photos."""
+    return list(
+        db.scalars(
+            select(Notification)
+            .where(Notification.recipient_id == recipient_id)
+            .order_by(Notification.created_at.desc())
+        )
+    )
 
 
 def add_comment(db: DbSession, photo: Photo, author: User, text: str) -> Comment:

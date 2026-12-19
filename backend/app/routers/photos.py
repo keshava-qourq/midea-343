@@ -197,22 +197,31 @@ def toggle_photo_like(
 
 
 @router.get("/photos/{id}/image", include_in_schema=False)
-def get_photo_image(
-    id: str, user: Annotated[User, Depends(current_user)], db: Annotated[DbSession, Depends(get_db)]
-) -> Response:
-    """The full-size, EXIF-stripped image bytes `photo_url` points at (AC-021)."""
+def get_photo_image(id: str, db: Annotated[DbSession, Depends(get_db)]) -> Response:
+    """The full-size, EXIF-stripped image bytes `photo_url` points at (AC-021).
+
+    Served with no login: an `<img>` tag sends no Authorization header, so this checks
+    only that the photo exists and its owner is not banned, the same check GET
+    /photos/{id} makes before showing it."""
     photo = db.get(Photo, id)
     if photo is None:
+        raise ApiException(PHOTO_NOT_FOUND)
+    owner = db.get(User, photo.owner_id)
+    if owner is None or owner.banned:
         raise ApiException(PHOTO_NOT_FOUND)
     return Response(content=load_photo_object(photo.original_key), media_type=photo.content_type)
 
 
 @router.get("/photos/{id}/thumbnail", include_in_schema=False)
-def get_photo_thumbnail(
-    id: str, user: Annotated[User, Depends(current_user)], db: Annotated[DbSession, Depends(get_db)]
-) -> Response:
-    """The thumbnail bytes `thumbnail_url` points at, once processing has completed."""
+def get_photo_thumbnail(id: str, db: Annotated[DbSession, Depends(get_db)]) -> Response:
+    """The thumbnail bytes `thumbnail_url` points at, once processing has completed.
+
+    Served with no login: an `<img>` tag sends no Authorization header, so this checks
+    only that the photo exists and its owner is not banned."""
     photo = db.get(Photo, id)
     if photo is None or photo.thumbnail_key is None:
+        raise ApiException(PHOTO_NOT_FOUND)
+    owner = db.get(User, photo.owner_id)
+    if owner is None or owner.banned:
         raise ApiException(PHOTO_NOT_FOUND)
     return Response(content=load_photo_object(photo.thumbnail_key), media_type=photo.content_type)
