@@ -29,3 +29,11 @@ pytest            # on PostgreSQL: see TESTING.md
 ruff check .
 ruff format .
 ```
+
+Copy `.env.example` to `.env` and fill it in. Password reset (US-003) reads:
+
+- `RESET_TOKEN_LIFETIME_MINUTES` -- how long a reset link stays valid (default 60).
+- `SENDGRID_API_KEY`, `SENDGRID_FROM_EMAIL` -- the transactional email provider a
+  reset link is sent through. Leave `SENDGRID_API_KEY` unset in development and tests:
+  the app still issues a working reset token, it just skips sending the email.
+- `PASSWORD_RESET_URL_BASE` -- the frontend screen the emailed link opens.

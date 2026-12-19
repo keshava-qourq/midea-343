@@ -5,7 +5,13 @@ generated route returns until it has been implemented. Every model is an ApiMode
 so its JSON uses camelCase names (app/api_model.py).
 """
 
+import re
+
+from pydantic import Field, field_validator
+
 from app.api_model import ApiModel
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 class StubResponse(ApiModel):
@@ -30,3 +36,93 @@ class UserRead(ApiModel):
     id: str
     email: str
     role: str
+
+
+class SignupRequest(ApiModel):
+    """Body of POST /auth/signup: the three fields a new account needs.
+
+    Blank fields and an invalid email format are rejected here (AC-004), as a standard
+    FastAPI 422 validation error, before any handler runs.
+    """
+
+    email: str = Field(min_length=1)
+    password: str = Field(min_length=1)
+    username: str = Field(min_length=1)
+
+    @field_validator("email")
+    @classmethod
+    def _valid_email_format(cls, value: str) -> str:
+        if not _EMAIL_RE.match(value):
+            raise ValueError("Enter a valid email address.")
+        return value
+
+
+class SignupResponse(ApiModel):
+    """What POST /auth/signup returns: the signed-in session plus the new profile.
+
+    Never includes the password: AC-001 requires it is stored only as a hash and never
+    returned.
+    """
+
+    token: str
+    id: str
+    email: str
+    username: str
+
+
+class LoginRequest(ApiModel):
+    """Body of POST /auth/login: the credentials to check (AC-005, AC-006)."""
+
+    email: str = Field(min_length=1)
+    password: str = Field(min_length=1)
+
+
+class LoginResponse(ApiModel):
+    """What POST /auth/login returns on success: an opaque session token (AC-005)."""
+
+    token: str
+
+
+class LogoutResponse(ApiModel):
+    """What POST /auth/logout returns once the current session token is revoked (AC-007)."""
+
+    message: str = "Signed out."
+
+
+class PasswordResetRequestRequest(ApiModel):
+    """Body of POST /auth/password-reset/request: the email to send a reset link to, if
+    it is registered (AC-009, AC-010)."""
+
+    email: str = Field(min_length=1)
+
+
+class PasswordResetRequestResponse(ApiModel):
+    """What POST /auth/password-reset/request returns: the same confirmation whether or
+    not the email is registered, so account existence is never revealed (AC-010,
+    NFR-004)."""
+
+    message: str = "If that email is registered, a password reset link has been sent."
+
+
+class PasswordResetConfirmRequest(ApiModel):
+    """Body of POST /auth/password-reset/confirm: the single-use token from the reset
+    link and the new password to set (AC-011, AC-012). A password shorter than 8
+    characters is rejected here, as a standard FastAPI 422 validation error, before any
+    handler runs."""
+
+    token: str = Field(min_length=1)
+    new_password: str = Field(min_length=8)
+
+
+class PasswordResetConfirmResponse(ApiModel):
+    """What POST /auth/password-reset/confirm returns once the new password has been
+    stored as a hash and the token invalidated (AC-011)."""
+
+    message: str = "Your password has been updated."
+
+
+class ErrorResponse(ApiModel):
+    """The body of every error an endpoint in this story returns."""
+
+    code: str
+    message: str

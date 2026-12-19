@@ -1,0 +1,63 @@
+"""Error codes the API returns, one constant per error.
+
+Each is `(code, http_status, message)`, used by a route's `responses=` so the OpenAPI
+document and the generated client agree on what callers can expect, and by handlers so
+every caller of a given error gets the same code and message.
+"""
+
+from dataclasses import dataclass
+
+from fastapi import HTTPException
+
+
+@dataclass(frozen=True)
+class ApiError:
+    code: str
+    status: int
+    message: str
+
+
+class ApiException(HTTPException):
+    """Raise an ApiError directly; the body sent to the caller is exactly `{code,
+    message}`, matching `ErrorResponse` and the `responses=` a route declares for it."""
+
+    def __init__(self, error: ApiError, message: str | None = None) -> None:
+        detail = {"code": error.code, "message": message or error.message}
+        super().__init__(status_code=error.status, detail=detail)
+
+
+USERNAME_TAKEN = ApiError(
+    code="USERNAME_TAKEN",
+    status=409,
+    message="This username is already taken.",
+)
+
+EMAIL_IN_USE = ApiError(
+    code="EMAIL_IN_USE",
+    status=409,
+    message="This email is already in use.",
+)
+
+INVALID_CREDENTIALS = ApiError(
+    code="INVALID_CREDENTIALS",
+    status=401,
+    message="Incorrect email or password.",
+)
+"""Returned by POST /auth/login for a wrong password, an unregistered email or a banned
+user alike (AC-006, NFR-004): the message never reveals which of those it was."""
+
+AUTH_REQUIRED = ApiError(
+    code="AUTH_REQUIRED",
+    status=401,
+    message="Sign in to continue.",
+)
+"""Returned when a request has no valid, unexpired session token (AC-007, AC-008)."""
+
+RESET_TOKEN_INVALID = ApiError(
+    code="RESET_TOKEN_INVALID",
+    status=400,
+    message="This password reset link is invalid, expired or already used. Request a new one.",
+)
+"""Returned by POST /auth/password-reset/confirm for a token that is unknown, expired or
+already used alike (AC-012, NFR-005): the caller is prompted to request a new reset
+email."""
