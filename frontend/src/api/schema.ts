@@ -85,6 +85,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/password-reset/request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Password Reset
+         * @description Send a single-use, time-limited reset link when `body.email` is registered, and
+         *     always return the same confirmation either way (AC-009, AC-010).
+         */
+        post: operations["request_password_reset_auth_password_reset_request_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/password-reset/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Password Reset
+         * @description Set the new password from `body.new_password` when `body.token` is valid,
+         *     unexpired and unused, and invalidate it so it cannot be reused (AC-011, AC-012).
+         */
+        post: operations["confirm_password_reset_auth_password_reset_confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -159,6 +201,53 @@ export interface components {
             /**
              * Message
              * @default Signed out.
+             */
+            message: string;
+        };
+        /**
+         * PasswordResetConfirmRequest
+         * @description Body of POST /auth/password-reset/confirm: the single-use token from the reset
+         *     link and the new password to set (AC-011, AC-012). A password shorter than 8
+         *     characters is rejected here, as a standard FastAPI 422 validation error, before any
+         *     handler runs.
+         */
+        PasswordResetConfirmRequest: {
+            /** Token */
+            token: string;
+            /** Newpassword */
+            newPassword: string;
+        };
+        /**
+         * PasswordResetConfirmResponse
+         * @description What POST /auth/password-reset/confirm returns once the new password has been
+         *     stored as a hash and the token invalidated (AC-011).
+         */
+        PasswordResetConfirmResponse: {
+            /**
+             * Message
+             * @default Your password has been updated.
+             */
+            message: string;
+        };
+        /**
+         * PasswordResetRequestRequest
+         * @description Body of POST /auth/password-reset/request: the email to send a reset link to, if
+         *     it is registered (AC-009, AC-010).
+         */
+        PasswordResetRequestRequest: {
+            /** Email */
+            email: string;
+        };
+        /**
+         * PasswordResetRequestResponse
+         * @description What POST /auth/password-reset/request returns: the same confirmation whether or
+         *     not the email is registered, so account existence is never revealed (AC-010,
+         *     NFR-004).
+         */
+        PasswordResetRequestResponse: {
+            /**
+             * Message
+             * @default If that email is registered, a password reset link has been sent.
              */
             message: string;
         };
@@ -341,6 +430,81 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    request_password_reset_auth_password_reset_request_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordResetRequestRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasswordResetRequestResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_password_reset_auth_password_reset_confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordResetConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasswordResetConfirmResponse"];
+                };
+            };
+            /** @description This password reset link is invalid, expired or already used. Request a new one. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

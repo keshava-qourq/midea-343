@@ -20,6 +20,7 @@ from app import auth
 from app.database import DATABASE_URL, engine
 from app.errors import ApiException
 from app.routers import auth as signup
+from app.routers import password_reset
 from app.seed import seed_from_env
 from app.services import configured_services
 
@@ -87,6 +88,7 @@ app.add_middleware(
 )
 app.include_router(auth.router)
 app.include_router(signup.router)
+app.include_router(password_reset.router)
 
 
 @app.exception_handler(ApiException)

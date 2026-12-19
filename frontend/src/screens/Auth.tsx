@@ -1,6 +1,7 @@
 // @ts-nocheck -- generated from the approved design under its JS runtime contract; not hand-written TypeScript.
 /* eslint-disable @typescript-eslint/no-unused-vars */
 import React from "react";
+import { useSearchParams } from "react-router-dom";
 
 import * as UI from "@/lib/ui";
 import { Icons } from "@/lib/icons";
@@ -136,21 +137,17 @@ export default function Screen() {
   const [createdUser, setCreatedUser] = React.useState("");
   const [resetEmail, setResetEmail] = React.useState("");
   const [resetErr, setResetErr] = React.useState("");
+  const [resetMessage, setResetMessage] = React.useState("");
   const [resentAt, setResentAt] = React.useState("");
   const [pw, setPw] = React.useState({ a: "", b: "" });
   const [pwErr, setPwErr] = React.useState({});
-  const timer = React.useRef(null);
+  const [searchParams] = useSearchParams();
+  const resetToken = searchParams.get("token") || "";
 
-  React.useEffect(() => () => clearTimeout(timer.current), []);
-
-  const run = (key, done) => {
-    setBusy(key);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      setBusy("");
-      done();
-    }, 700);
-  };
+  React.useEffect(() => {
+    if (resetToken) setMode("reset-confirm");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const uname = signUp.username.trim().toLowerCase();
   const unameShape = USERNAME_RE.test(uname);
@@ -221,28 +218,76 @@ export default function Screen() {
     }
   };
 
-  const onResetRequest = (e) => {
+  const onResetRequest = async (e) => {
     e.preventDefault();
     if (!resetEmail.trim()) return setResetErr("Enter the email on your account.");
     if (!EMAIL_RE.test(resetEmail.trim()))
       return setResetErr("Enter an email like name@example.com.");
     setResetErr("");
-    run("reset", () => setMode("reset-sent"));
+    setBusy("reset");
+    try {
+      const { data, error } = await api.POST("/auth/password-reset/request", {
+        body: { email: resetEmail.trim() },
+      });
+      if (error) {
+        const message =
+          (error && "message" in error && error.message) || "Something went wrong. Try again.";
+        setResetErr(message);
+        return;
+      }
+      setResetMessage(data.message);
+      setMode("reset-sent");
+    } finally {
+      setBusy("");
+    }
   };
 
-  const onResetConfirm = (e) => {
+  const onResendReset = async () => {
+    setBusy("reset");
+    try {
+      const { data, error } = await api.POST("/auth/password-reset/request", {
+        body: { email: resetEmail.trim() },
+      });
+      if (!error) {
+        setResetMessage(data.message);
+        setResentAt(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+      }
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const onResetConfirm = async (e) => {
     e.preventDefault();
     const err = {};
     if (pw.a.length < 8) err.a = "Use at least 8 characters.";
     if (pw.b !== pw.a) err.b = "Both passwords must match.";
     setPwErr(err);
     if (Object.keys(err).length) return;
-    run("confirm", () => {
+    setBusy("confirm");
+    try {
+      const { error } = await api.POST("/auth/password-reset/confirm", {
+        body: { token: resetToken, newPassword: pw.a },
+      });
+      if (error) {
+        const code = error && "code" in error ? error.code : undefined;
+        const message =
+          (error && "message" in error && error.message) || "Something went wrong. Try again.";
+        if (code === "RESET_TOKEN_INVALID") {
+          setResetErr(message);
+          setMode("reset-expired");
+        } else {
+          setPwErr({ form: message });
+        }
+        return;
+      }
       setPw({ a: "", b: "" });
       setMode("signin");
       setNotice("password-updated");
       setSignIn((s) => ({ ...s, email: resetEmail.trim() || s.email, password: "" }));
-    });
+    } finally {
+      setBusy("");
+    }
   };
 
   const goReset = () => {
@@ -629,34 +674,16 @@ export default function Screen() {
                 {/* RESET SENT */}
                 {mode === "reset-sent" ? (
                   <div className="mi-enter space-y-4">
-                    <div className="flex items-start gap-2">
+                    <div className="flex items-start gap-2" role="status">
                       <Icons.CheckCircle
                         className="h-4 w-4 shrink-0"
                         aria-hidden="true"
                         style={{ color: brand.accentColor }}
                       />
-                      <p className="text-[14px] leading-[1.6]">
-                        If <strong>{resetEmail}</strong> belongs to a Midea account, a reset link is
-                        on its way. Nothing here tells you either way.
-                      </p>
+                      <p className="text-[14px] leading-[1.6]">{resetMessage}</p>
                     </div>
-                    <Primary type="button" onClick={() => setMode("reset-confirm")}>
-                      Continue with the link from my email
-                    </Primary>
                     <div className="space-y-2 border-t pt-4" style={{ borderColor: LINE }}>
-                      <Quiet
-                        onClick={() =>
-                          setResentAt(
-                            new Date().toLocaleTimeString([], {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            }),
-                          )
-                        }
-                      >
-                        Send it again
-                      </Quiet>
-                      <Quiet onClick={() => setMode("reset-expired")}>My link has expired</Quiet>
+                      <Quiet onClick={onResendReset}>Send it again</Quiet>
                       {resentAt ? (
                         <p
                           className="text-[12px]"
@@ -674,15 +701,19 @@ export default function Screen() {
                   <div className="mi-enter space-y-4">
                     <div
                       className="flex items-start gap-2 border p-3"
+                      role="alert"
                       style={{ borderColor: brand.primaryColor, borderRadius: 1 }}
                     >
                       <Icons.AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <p className="text-[14px] leading-[1.6]">
-                        This link was already used or is more than 60 minutes old, so we can't set a
-                        password with it. Your current password still works.
-                      </p>
+                      <p className="text-[14px] leading-[1.6]">{resetErr}</p>
                     </div>
-                    <Primary type="button" onClick={() => setMode("reset-request")}>
+                    <Primary
+                      type="button"
+                      onClick={() => {
+                        setResetErr("");
+                        setMode("reset-request");
+                      }}
+                    >
                       Send a new reset email
                     </Primary>
                   </div>
@@ -692,6 +723,16 @@ export default function Screen() {
                 {mode === "reset-confirm" ? (
                   <form onSubmit={onResetConfirm} noValidate className="space-y-4">
                     <h2 className="sr-only">Choose a new password</h2>
+                    {pwErr.form ? (
+                      <p
+                        role="alert"
+                        className="mi-enter flex items-start gap-2 border p-3 text-[12px] leading-[1.5]"
+                        style={{ borderColor: brand.primaryColor, borderRadius: 1 }}
+                      >
+                        <Icons.AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>{pwErr.form}</span>
+                      </p>
+                    ) : null}
                     <Field
                       id="pw-new"
                       label="New password"

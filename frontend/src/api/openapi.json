@@ -173,6 +173,100 @@
         ]
       }
     },
+    "/auth/password-reset/request": {
+      "post": {
+        "tags": [
+          "Password Reset"
+        ],
+        "summary": "Request Password Reset",
+        "description": "Send a single-use, time-limited reset link when `body.email` is registered, and\nalways return the same confirmation either way (AC-009, AC-010).",
+        "operationId": "request_password_reset_auth_password_reset_request_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordResetRequestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordResetRequestResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/password-reset/confirm": {
+      "post": {
+        "tags": [
+          "Password Reset"
+        ],
+        "summary": "Confirm Password Reset",
+        "description": "Set the new password from `body.new_password` when `body.token` is valid,\nunexpired and unused, and invalidate it so it cannot be reused (AC-011, AC-012).",
+        "operationId": "confirm_password_reset_auth_password_reset_confirm_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordResetConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordResetConfirmResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "This password reset link is invalid, expired or already used. Request a new one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -297,6 +391,66 @@
         "type": "object",
         "title": "LogoutResponse",
         "description": "What POST /auth/logout returns once the current session token is revoked (AC-007)."
+      },
+      "PasswordResetConfirmRequest": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Token"
+          },
+          "newPassword": {
+            "type": "string",
+            "minLength": 8,
+            "title": "Newpassword"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token",
+          "newPassword"
+        ],
+        "title": "PasswordResetConfirmRequest",
+        "description": "Body of POST /auth/password-reset/confirm: the single-use token from the reset\nlink and the new password to set (AC-011, AC-012). A password shorter than 8\ncharacters is rejected here, as a standard FastAPI 422 validation error, before any\nhandler runs."
+      },
+      "PasswordResetConfirmResponse": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "Your password has been updated."
+          }
+        },
+        "type": "object",
+        "title": "PasswordResetConfirmResponse",
+        "description": "What POST /auth/password-reset/confirm returns once the new password has been\nstored as a hash and the token invalidated (AC-011)."
+      },
+      "PasswordResetRequestRequest": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Email"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "title": "PasswordResetRequestRequest",
+        "description": "Body of POST /auth/password-reset/request: the email to send a reset link to, if\nit is registered (AC-009, AC-010)."
+      },
+      "PasswordResetRequestResponse": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "If that email is registered, a password reset link has been sent."
+          }
+        },
+        "type": "object",
+        "title": "PasswordResetRequestResponse",
+        "description": "What POST /auth/password-reset/request returns: the same confirmation whether or\nnot the email is registered, so account existence is never revealed (AC-010,\nNFR-004)."
       },
       "SignupRequest": {
         "properties": {

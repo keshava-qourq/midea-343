@@ -52,3 +52,12 @@ AUTH_REQUIRED = ApiError(
     message="Sign in to continue.",
 )
 """Returned when a request has no valid, unexpired session token (AC-007, AC-008)."""
+
+RESET_TOKEN_INVALID = ApiError(
+    code="RESET_TOKEN_INVALID",
+    status=400,
+    message="This password reset link is invalid, expired or already used. Request a new one.",
+)
+"""Returned by POST /auth/password-reset/confirm for a token that is unknown, expired or
+already used alike (AC-012, NFR-005): the caller is prompted to request a new reset
+email."""

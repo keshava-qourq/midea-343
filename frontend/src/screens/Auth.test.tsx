@@ -270,3 +270,123 @@ describe("Home sign-out and session expiry", () => {
     expect(getSessionToken()).toBeFalsy();
   });
 });
+
+describe("Auth password-reset request", () => {
+  afterEach(() => {
+    clearSessionToken();
+    vi.restoreAllMocks();
+  });
+
+  it("[AC-010] shows the same confirmation message for an unregistered email and sends no email beyond the request", async () => {
+    const confirmation = "If that email is registered, a password reset link has been sent.";
+    const post = vi.spyOn(api, "POST").mockResolvedValue({
+      data: { message: confirmation },
+      error: undefined,
+      response: new Response(null, { status: 200 }),
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/auth"]}>
+        <Auth />
+      </MemoryRouter>,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Forgot your password?" }));
+    await user.type(screen.getByLabelText("Email"), "ghost@example.com");
+    await user.click(screen.getByRole("button", { name: "Email me a reset link" }));
+
+    expect(await screen.findByText(confirmation)).toBeInTheDocument();
+    expect(post).toHaveBeenCalledWith(
+      "/auth/password-reset/request",
+      expect.objectContaining({ body: { email: "ghost@example.com" } }),
+    );
+  });
+
+  it("[AC-009] shows the same confirmation message for a registered email", async () => {
+    const confirmation = "If that email is registered, a password reset link has been sent.";
+    vi.spyOn(api, "POST").mockResolvedValue({
+      data: { message: confirmation },
+      error: undefined,
+      response: new Response(null, { status: 200 }),
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/auth"]}>
+        <Auth />
+      </MemoryRouter>,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Forgot your password?" }));
+    await user.type(screen.getByLabelText("Email"), "lena.fischer@zeitpunkt.de");
+    await user.click(screen.getByRole("button", { name: "Email me a reset link" }));
+
+    expect(await screen.findByText(confirmation)).toBeInTheDocument();
+  });
+});
+
+describe("Auth password-reset confirm", () => {
+  afterEach(() => {
+    clearSessionToken();
+    vi.restoreAllMocks();
+  });
+
+  it("[AC-011] sets the new password from a valid link and returns to sign in", async () => {
+    const post = vi.spyOn(api, "POST").mockResolvedValue({
+      data: { message: "Your password has been updated." },
+      error: undefined,
+      response: new Response(null, { status: 200 }),
+    });
+    const token = crypto.randomUUID();
+
+    render(
+      <MemoryRouter initialEntries={[`/auth?token=${token}`]}>
+        <Auth />
+      </MemoryRouter>,
+    );
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("New password"), "a-strong-password");
+    await user.type(screen.getByLabelText("New password again"), "a-strong-password");
+    await user.click(screen.getByRole("button", { name: "Save password and sign in" }));
+
+    expect(
+      await screen.findByText(
+        "Password updated. Sign in with the new one. The old reset link no longer works.",
+      ),
+    ).toBeInTheDocument();
+    expect(post).toHaveBeenCalledWith(
+      "/auth/password-reset/confirm",
+      expect.objectContaining({
+        body: { token, newPassword: "a-strong-password" },
+      }),
+    );
+  });
+
+  it("[AC-012] rejects an expired or already-used link and prompts for a new reset email", async () => {
+    vi.spyOn(api, "POST").mockResolvedValue({
+      data: undefined,
+      error: {
+        code: "RESET_TOKEN_INVALID",
+        message: "This password reset link is invalid, expired or already used. Request a new one.",
+      },
+      response: new Response(null, { status: 400 }),
+    });
+    const token = crypto.randomUUID();
+
+    render(
+      <MemoryRouter initialEntries={[`/auth?token=${token}`]}>
+        <Auth />
+      </MemoryRouter>,
+    );
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("New password"), "a-strong-password");
+    await user.type(screen.getByLabelText("New password again"), "a-strong-password");
+    await user.click(screen.getByRole("button", { name: "Save password and sign in" }));
+
+    expect(
+      await screen.findByText(
+        "This password reset link is invalid, expired or already used. Request a new one.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send a new reset email" })).toBeInTheDocument();
+  });
+});

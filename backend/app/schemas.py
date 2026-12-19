@@ -89,6 +89,38 @@ class LogoutResponse(ApiModel):
     message: str = "Signed out."
 
 
+class PasswordResetRequestRequest(ApiModel):
+    """Body of POST /auth/password-reset/request: the email to send a reset link to, if
+    it is registered (AC-009, AC-010)."""
+
+    email: str = Field(min_length=1)
+
+
+class PasswordResetRequestResponse(ApiModel):
+    """What POST /auth/password-reset/request returns: the same confirmation whether or
+    not the email is registered, so account existence is never revealed (AC-010,
+    NFR-004)."""
+
+    message: str = "If that email is registered, a password reset link has been sent."
+
+
+class PasswordResetConfirmRequest(ApiModel):
+    """Body of POST /auth/password-reset/confirm: the single-use token from the reset
+    link and the new password to set (AC-011, AC-012). A password shorter than 8
+    characters is rejected here, as a standard FastAPI 422 validation error, before any
+    handler runs."""
+
+    token: str = Field(min_length=1)
+    new_password: str = Field(min_length=8)
+
+
+class PasswordResetConfirmResponse(ApiModel):
+    """What POST /auth/password-reset/confirm returns once the new password has been
+    stored as a hash and the token invalidated (AC-011)."""
+
+    message: str = "Your password has been updated."
+
+
 class ErrorResponse(ApiModel):
     """The body of every error an endpoint in this story returns."""
 

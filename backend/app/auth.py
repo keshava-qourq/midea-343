@@ -27,12 +27,13 @@ from sqlalchemy.orm import Session as DbSession
 
 from app.api_model import ApiModel
 from app.database import get_db
+from app.models import PasswordResetToken, User
 from app.models import Session as SessionModel
-from app.models import User
 
 ADMIN_ROLE = "admin"
 USER_ROLE = "user"
 SESSION_LIFETIME = timedelta(minutes=int(os.getenv("SESSION_LIFETIME_MINUTES", "30")))
+RESET_TOKEN_LIFETIME = timedelta(minutes=int(os.getenv("RESET_TOKEN_LIFETIME_MINUTES", "60")))
 
 _bearer = HTTPBearer(auto_error=False)
 # The users table may come from the approved data model, so its key is read, not assumed:
@@ -146,6 +147,52 @@ def revoke_all_sessions(db: DbSession, user: User) -> int:
         db.delete(row)
     db.flush()
     return len(rows)
+
+
+def issue_password_reset_token(db: DbSession, user: User) -> str:
+    """Start a new single-use, time-limited password-reset token for `user` and return
+    its opaque value, the one embedded in the emailed link (AC-009, NFR-005)."""
+    token = secrets.token_urlsafe(32)
+    now = datetime.now(UTC)
+    row = PasswordResetToken(
+        id=str(uuid4()),
+        user_id=str(getattr(user, _KEY)),
+        token_hash=_hash_token(token),
+        created_at=now,
+        expires_at=now + RESET_TOKEN_LIFETIME,
+    )
+    db.add(row)
+    db.flush()
+    return token
+
+
+def find_reset_token(db: DbSession, token: str) -> PasswordResetToken | None:
+    return db.scalars(
+        select(PasswordResetToken).where(PasswordResetToken.token_hash == _hash_token(token))
+    ).first()
+
+
+def reset_token_is_valid(row: PasswordResetToken | None) -> bool:
+    """False for an unknown token, one already used (AC-011) or one past its
+    `expires_at` (AC-012): either way the caller is prompted to request a new one."""
+    if row is None or row.used_at is not None:
+        return False
+    expires_at = row.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=UTC)
+    return datetime.now(UTC) <= expires_at
+
+
+def consume_reset_token(db: DbSession, row: PasswordResetToken) -> None:
+    """Mark `row` used so it can never be replayed (AC-011, AC-012, NFR-005)."""
+    row.used_at = datetime.now(UTC)
+    db.flush()
+
+
+def set_user_password(db: DbSession, user: User, password: str) -> None:
+    """Store `password` for `user` only as a hash (NFR-002), overwriting the old one."""
+    user.password_hash = hash_password(password)
+    db.flush()
 
 
 def _refused() -> HTTPException:
