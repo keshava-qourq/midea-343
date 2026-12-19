@@ -71,7 +71,7 @@ export function PhotoUpload({ onUploaded }: Props) {
           setError((err as { message?: string }).message ?? "The photo could not be found.");
           return;
         }
-        if (data.status === "completed") {
+        if (data.status !== "processing") {
           setPhase("idle");
           onUploaded(data);
         } else {
