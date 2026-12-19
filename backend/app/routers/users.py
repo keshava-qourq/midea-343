@@ -21,10 +21,10 @@ from app.errors import USER_NOT_FOUND
 from app.models import User
 from app.schemas import ErrorResponse, PhotoResponse, PublicProfileResponse, UserPhotosResponse
 from app.services import (
-    avatar_url,
     followers_count,
     following_count,
     get_user_by_username_or_404,
+    public_avatar_url,
     user_photos_page,
 )
 
@@ -85,7 +85,7 @@ def get_public_profile(
         id=target.id,
         username=target.username or target.email,
         bio=target.bio or "",
-        avatar_url=avatar_url(target),
+        avatar_url=public_avatar_url(target),
         followers_count=followers_count(db, target.id),
         following_count=following_count(db, target.id),
         can_edit_profile=is_owner,

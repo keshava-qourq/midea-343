@@ -108,7 +108,7 @@ export function PhotoUpload({ onUploaded }: Props) {
     setError("");
     setPhase("uploading");
     const { data, error: err } = await api.POST("/photos", {
-      body: { file, caption: text },
+      body: { file: file as unknown as string, caption: text },
       bodySerializer(body) {
         const form = new FormData();
         form.append("file", body.file as unknown as Blob);

@@ -159,6 +159,18 @@ def avatar_url(user: User) -> str | None:
     return f"/users/{identifier}/avatar/image"
 
 
+DEFAULT_AVATAR_URL = "/static/avatars/default-placeholder.png"
+"""Shown on a public profile in place of `avatar_url` when the user has never set an
+avatar (AC-015, AC-017, TC-047)."""
+
+
+def public_avatar_url(user: User) -> str:
+    """The avatar URL for a public profile (GET /users/{username}): the user's own
+    avatar when they have set one, otherwise the default placeholder (AC-015, AC-017,
+    TC-047)."""
+    return avatar_url(user) or DEFAULT_AVATAR_URL
+
+
 def strip_exif_and_thumbnail(data: bytes, image_format: str) -> tuple[bytes, bytes]:
     """`(stripped_original, thumbnail)`: `data` redrawn from its raw pixels alone, which
     carries none of the original file's metadata, so no EXIF GPS/location data survives

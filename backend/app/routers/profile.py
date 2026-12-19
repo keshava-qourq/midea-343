@@ -34,6 +34,15 @@ def _to_response(user: User) -> ProfileResponse:
     )
 
 
+@router.get("/me", response_model=ProfileResponse)
+def get_me(user: Annotated[User, Depends(current_user)]) -> ProfileResponse:
+    """The signed-in caller's own profile (architecture spec `GET /me`): the same shape
+    PATCH /me/profile and POST /me/avatar already return, so a client can read back the
+    current avatar and bio without changing either first (TC-040, TC-042, TC-043,
+    TC-045)."""
+    return _to_response(user)
+
+
 @router.patch("/me/profile", response_model=ProfileResponse)
 def update_profile(
     body: ProfileUpdateRequest,
