@@ -379,6 +379,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/photos/{id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Comments
+         * @description Every comment on the photo named by `id`, each with its author's username
+         *     (AC-034).
+         */
+        get: operations["list_comments_photos__id__comments_get"];
+        put?: never;
+        /**
+         * Add Photo Comment
+         * @description Post a comment within the allowed length on the photo named by `id` (AC-034); the
+         *     comment appears with the caller's username and the photo owner receives an in-app
+         *     notification. Empty or over-length text is rejected before this runs (AC-035).
+         */
+        post: operations["add_photo_comment_photos__id__comments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/comments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete A Comment
+         * @description Delete the comment named by `id`, removing it from its photo (AC-036); allowed
+         *     only for the comment's author or the owner of the photo it is on.
+         */
+        delete: operations["delete_a_comment_comments__id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -428,6 +476,66 @@ export interface components {
             file: string;
             /** Caption */
             caption: string;
+        };
+        /**
+         * CommentCreateRequest
+         * @description Body of POST /photos/{id}/comments: the comment text to post (AC-034).
+         *
+         *     Empty text, or text longer than COMMENT_MAX_LENGTH, is rejected here, as a standard
+         *     FastAPI 422 validation error, before any handler runs (AC-035, TC-096, TC-097).
+         */
+        CommentCreateRequest: {
+            /** Text */
+            text: string;
+        };
+        /**
+         * CommentDeleteResponse
+         * @description What DELETE /comments/{id} returns once the comment is removed from the photo
+         *     (AC-036).
+         */
+        CommentDeleteResponse: {
+            /** Id */
+            id: string;
+            /**
+             * Message
+             * @default Comment deleted.
+             */
+            message: string;
+        };
+        /**
+         * CommentListResponse
+         * @description What GET /photos/{id}/comments returns: every comment on the photo, oldest
+         *     first, each with its author's username (AC-034).
+         */
+        CommentListResponse: {
+            /**
+             * Items
+             * @default []
+             */
+            items: components["schemas"]["CommentResponse"][];
+        };
+        /**
+         * CommentResponse
+         * @description One comment on a photo: its text, its author's username (AC-034), and whether the
+         *     caller may delete it. `can_delete` is True only when the caller is the comment's
+         *     author or the photo's owner (AC-036).
+         */
+        CommentResponse: {
+            /** Id */
+            id: string;
+            /** Photoid */
+            photoId: string;
+            /** Authorusername */
+            authorUsername: string;
+            /** Text */
+            text: string;
+            /** Createdat */
+            createdAt: string;
+            /**
+             * Candelete
+             * @default false
+             */
+            canDelete: boolean;
         };
         /** CurrentUser */
         CurrentUser: {
@@ -1525,6 +1633,139 @@ export interface operations {
                 };
             };
             /** @description This user does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_comments_photos__id__comments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentListResponse"];
+                };
+            };
+            /** @description This photo does not exist or is no longer available. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_photo_comment_photos__id__comments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommentCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentResponse"];
+                };
+            };
+            /** @description This photo does not exist or is no longer available. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_a_comment_comments__id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentDeleteResponse"];
+                };
+            };
+            /** @description You can only delete your own comments or comments on your own photos. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description This comment does not exist or has already been deleted. */
             404: {
                 headers: {
                     [name: string]: unknown;

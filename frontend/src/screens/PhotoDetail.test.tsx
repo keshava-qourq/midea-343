@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -29,6 +29,152 @@ function makePhoto(overrides = {}) {
     ...overrides,
   };
 }
+
+function makeComment(overrides = {}) {
+  return {
+    id: "cm-1",
+    photoId: "ph-1",
+    authorUsername: "jonasrh",
+    text: "Great shot!",
+    createdAt: "16 Dec 2026, 15:00",
+    canDelete: false,
+    ...overrides,
+  };
+}
+
+function mockGetFor({ photo, comments }) {
+  return vi.spyOn(api, "GET").mockImplementation(async (path) => {
+    if (path === "/photos/{id}/comments") {
+      return { data: { items: comments }, error: undefined, response: new Response() };
+    }
+    return { data: photo, error: undefined, response: new Response() };
+  });
+}
+
+describe("Photo: comments (AC-034, AC-035, AC-036)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("[AC-034] submitting a comment within the length limit posts it and shows it with my username", async () => {
+    mockGetFor({ photo: makePhoto(), comments: [] });
+    const post = vi.spyOn(api, "POST").mockResolvedValue({
+      data: makeComment({ id: "cm-new", authorUsername: "me.user", text: "Lovely light." }),
+      error: undefined,
+      response: new Response(),
+    });
+
+    renderPhoto();
+    const user = userEvent.setup();
+
+    const textbox = await screen.findByLabelText("Add a comment");
+    await user.type(textbox, "Lovely light.");
+    await user.click(screen.getByRole("button", { name: /Post comment/i }));
+
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/photos/{id}/comments", {
+        params: { path: { id: "ph-1" } },
+        body: { text: "Lovely light." },
+      }),
+    );
+    expect(await screen.findByText("Lovely light.")).toBeInTheDocument();
+    expect(screen.getByText("me.user")).toBeInTheDocument();
+  });
+
+  it("[AC-035] submitting an empty comment shows a validation message and does not post", async () => {
+    mockGetFor({ photo: makePhoto(), comments: [] });
+    const post = vi.spyOn(api, "POST");
+
+    renderPhoto();
+    const user = userEvent.setup();
+
+    await screen.findByLabelText("Add a comment");
+    await user.click(screen.getByRole("button", { name: /Post comment/i }));
+
+    expect(await screen.findByText("Write something before posting.")).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("[AC-035] submitting a comment over the length limit shows a validation message and does not post", async () => {
+    mockGetFor({ photo: makePhoto(), comments: [] });
+    const post = vi.spyOn(api, "POST");
+
+    renderPhoto();
+    const user = userEvent.setup();
+
+    const textbox = await screen.findByLabelText("Add a comment");
+    const tooLong = "a".repeat(501);
+    await user.type(textbox, tooLong, { delay: null });
+    await user.click(screen.getByRole("button", { name: /Post comment/i }));
+
+    expect(
+      await screen.findByText("Comments stop at 500 characters. Remove 1."),
+    ).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("[AC-036] shows no delete control on a comment I cannot delete", async () => {
+    mockGetFor({
+      photo: makePhoto(),
+      comments: [makeComment({ canDelete: false })],
+    });
+
+    renderPhoto();
+
+    await screen.findByText("Great shot!");
+    expect(screen.queryByRole("button", { name: /Delete comment/i })).not.toBeInTheDocument();
+  });
+
+  it("[AC-036] deletes a comment I am the author of, or the owner of the photo, and it is removed from the photo", async () => {
+    mockGetFor({
+      photo: makePhoto(),
+      comments: [makeComment({ id: "cm-1", canDelete: true })],
+    });
+    const del = vi.spyOn(api, "DELETE").mockResolvedValue({
+      data: { id: "cm-1", message: "Comment deleted." },
+      error: undefined,
+      response: new Response(),
+    });
+
+    renderPhoto();
+    const user = userEvent.setup();
+
+    await screen.findByText("Great shot!");
+    await user.click(screen.getByRole("button", { name: "Delete comment" }));
+    const dialog = screen.getByRole("alertdialog", { name: /Confirm comment deletion/i });
+    await user.click(within(dialog).getByRole("button", { name: "Delete comment" }));
+
+    await waitFor(() =>
+      expect(del).toHaveBeenCalledWith("/comments/{id}", {
+        params: { path: { id: "cm-1" } },
+      }),
+    );
+    await waitFor(() => expect(screen.queryByText("Great shot!")).not.toBeInTheDocument());
+  });
+
+  it("shows the server's error message when deleting a comment is refused", async () => {
+    mockGetFor({
+      photo: makePhoto(),
+      comments: [makeComment({ id: "cm-1", canDelete: true })],
+    });
+    vi.spyOn(api, "DELETE").mockResolvedValue({
+      data: undefined,
+      error: { code: "forbidden", message: "You can only delete your own comments." },
+      response: new Response(),
+    });
+
+    renderPhoto();
+    const user = userEvent.setup();
+
+    await screen.findByText("Great shot!");
+    await user.click(screen.getByRole("button", { name: "Delete comment" }));
+    const dialog = screen.getByRole("alertdialog", { name: /Confirm comment deletion/i });
+    await user.click(within(dialog).getByRole("button", { name: "Delete comment" }));
+
+    expect(await screen.findByText("You can only delete your own comments.")).toBeInTheDocument();
+    expect(screen.getByText("Great shot!")).toBeInTheDocument();
+  });
+});
 
 describe("Photo: like control (AC-031, AC-032, AC-033)", () => {
   afterEach(() => {

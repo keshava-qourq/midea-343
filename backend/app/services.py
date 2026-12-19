@@ -24,6 +24,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
 from app.errors import (
+    COMMENT_DELETE_FORBIDDEN,
+    COMMENT_NOT_FOUND,
     INVALID_AVATAR_FILE,
     INVALID_PHOTO_FILE,
     NOT_FOLLOWING,
@@ -32,7 +34,7 @@ from app.errors import (
     ApiError,
     ApiException,
 )
-from app.models import Follow, Like, Notification, Photo, User
+from app.models import Comment, Follow, Like, Notification, Photo, User
 
 SERVICES = {
     "redis-queue": "REDIS_URL",
@@ -248,14 +250,13 @@ def ensure_photo_owner(photo: Photo, user: User) -> None:
 
 def remove_photo(db: DbSession, photo: Photo) -> None:
     """Permanently remove `photo`: its stored original and thumbnail (when it has one),
-    its likes and notifications, and its row, so it no longer appears in any grid, feed,
-    or explore page (AC-023). No Comment rows exist in this schema yet, so there is
-    nothing else to cascade; once that entity exists, deleting here must remove its rows
-    too."""
+    its likes, comments and notifications, and its row, so it no longer appears in any
+    grid, feed, or explore page (AC-023)."""
     delete_photo_object(photo.original_key)
     if photo.thumbnail_key:
         delete_photo_object(photo.thumbnail_key)
     db.query(Like).filter(Like.photo_id == photo.id).delete()
+    db.query(Comment).filter(Comment.photo_id == photo.id).delete()
     db.query(Notification).filter(Notification.photo_id == photo.id).delete()
     db.delete(photo)
     db.commit()
@@ -320,6 +321,82 @@ def toggle_like(db: DbSession, photo: Photo, user: User) -> tuple[bool, int]:
     else:
         notify_new_like(db, photo, user)
     return True, likes_count(db, photo.id)
+
+
+NOTIFICATION_TYPE_COMMENT = "comment"
+
+
+def notify_new_comment(db: DbSession, photo: Photo, actor: User) -> None:
+    """Record an in-app notification for the photo's owner that `actor` commented on it
+    (AC-034); no notification when the owner commented on their own photo."""
+    if str(photo.owner_id) == str(actor.id):
+        return
+    db.add(
+        Notification(
+            id=str(uuid4()),
+            recipient_id=photo.owner_id,
+            actor_id=actor.id,
+            type=NOTIFICATION_TYPE_COMMENT,
+            photo_id=photo.id,
+            is_read=False,
+            created_at=datetime.now(UTC),
+        )
+    )
+    db.commit()
+
+
+def add_comment(db: DbSession, photo: Photo, author: User, text: str) -> Comment:
+    """Post `text` as a new comment by `author` on `photo` (AC-034): stored with the
+    author's id so it can be shown with their username and so authorship can be
+    checked on delete (AC-036). Notifies the photo's owner (AC-034). The text's length
+    is already validated by CommentCreateRequest (AC-035) before this runs."""
+    comment = Comment(
+        id=str(uuid4()),
+        photo_id=photo.id,
+        author_id=author.id,
+        text=text,
+        created_at=datetime.now(UTC),
+    )
+    db.add(comment)
+    db.commit()
+    db.refresh(comment)
+    notify_new_comment(db, photo, author)
+    return comment
+
+
+def list_comments_for_photo(db: DbSession, photo_id: str) -> list[Comment]:
+    """Every comment on `photo_id`, oldest first (AC-034)."""
+    return list(
+        db.scalars(select(Comment).where(Comment.photo_id == photo_id).order_by(Comment.created_at))
+    )
+
+
+def can_delete_comment(comment: Comment, photo: Photo, user: User) -> bool:
+    """True when `user` is the comment's author or the owner of the photo it is on
+    (AC-036)."""
+    return str(comment.author_id) == str(user.id) or str(photo.owner_id) == str(user.id)
+
+
+def ensure_comment_delete_allowed(comment: Comment, photo: Photo, user: User) -> None:
+    """Raises COMMENT_DELETE_FORBIDDEN unless `user` is the comment's author or the
+    photo's owner (AC-036, TC-102): enforced here so the rule holds even if a caller
+    bypasses the screen."""
+    if not can_delete_comment(comment, photo, user):
+        raise ApiException(COMMENT_DELETE_FORBIDDEN)
+
+
+def get_comment_or_404(db: DbSession, comment_id: str) -> Comment:
+    """The comment named by `comment_id`, or raises COMMENT_NOT_FOUND."""
+    comment = db.get(Comment, comment_id)
+    if comment is None:
+        raise ApiException(COMMENT_NOT_FOUND)
+    return comment
+
+
+def delete_comment(db: DbSession, comment: Comment) -> None:
+    """Remove `comment` from its photo (AC-036)."""
+    db.delete(comment)
+    db.commit()
 
 
 USER_PHOTOS_PAGE_SIZE = 20

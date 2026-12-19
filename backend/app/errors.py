@@ -109,3 +109,18 @@ NOT_FOLLOWING = ApiError(
 )
 """Returned by DELETE /users/{username}/follow when the caller does not currently follow
 that user (AC-026, TC-091)."""
+
+COMMENT_NOT_FOUND = ApiError(
+    code="COMMENT_NOT_FOUND",
+    status=404,
+    message="This comment does not exist or has already been deleted.",
+)
+"""Returned by DELETE /comments/{id} when no such comment exists."""
+
+COMMENT_DELETE_FORBIDDEN = ApiError(
+    code="COMMENT_DELETE_FORBIDDEN",
+    status=403,
+    message="You can only delete your own comments or comments on your own photos.",
+)
+"""Returned by DELETE /comments/{id} when the caller is neither the comment's author nor
+the photo's owner (AC-036, TC-102)."""

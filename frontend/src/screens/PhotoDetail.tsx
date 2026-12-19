@@ -13,25 +13,6 @@ const { Button, Textarea, Label, Select, Avatar, Stat, Empty } = UI;
 
 const { Check, ChevronRight, Trash, AlertCircle, CheckCircle } = Icons;
 
-const COMMENTS = [
-  {
-    id: "c_91",
-    name: "Jonas Reinholt",
-    handle: "jonasrh",
-    body: "The light on the left ridge is doing all the work here.",
-    when: "2 hours ago",
-    mine: false,
-  },
-  {
-    id: "c_88",
-    name: "Priya Nandakumar",
-    handle: "priyan.k",
-    body: "Which lens? The falloff at the edges is lovely.",
-    when: "4 hours ago",
-    mine: false,
-  },
-];
-
 const REASONS = [
   "Spam or scam",
   "Nudity or sexual content",
@@ -40,7 +21,7 @@ const REASONS = [
   "Something else",
 ];
 
-const LIMIT = 280;
+const LIMIT = 500;
 
 export default function Screen() {
   const navigate = useNavigate();
@@ -62,7 +43,9 @@ export default function Screen() {
   const [likes, setLikes] = React.useState(0);
   const [likeError, setLikeError] = React.useState("");
   const [liking, setLiking] = React.useState(false);
-  const [comments, setComments] = React.useState(COMMENTS);
+  const [comments, setComments] = React.useState([]);
+  const [commentsStatus, setCommentsStatus] = React.useState("loading"); // loading | ready | error
+  const [commentsError, setCommentsError] = React.useState("");
   const [draft, setDraft] = React.useState("");
   const [fieldError, setFieldError] = React.useState("");
   const [posting, setPosting] = React.useState(false);
@@ -71,6 +54,8 @@ export default function Screen() {
   const [reasonError, setReasonError] = React.useState("");
   const [reported, setReported] = React.useState({});
   const [commentConfirm, setCommentConfirm] = React.useState(null);
+  const [commentDeleteError, setCommentDeleteError] = React.useState("");
+  const [deletingCommentId, setDeletingCommentId] = React.useState(null);
 
   const [confirm, setConfirm] = React.useState(false);
   const [deleteStatus, setDeleteStatus] = React.useState("idle"); // idle | deleting | error | done
@@ -114,25 +99,27 @@ export default function Screen() {
   }, [photoId]);
 
   React.useEffect(() => {
-    if (!posting) return;
-    const t = setTimeout(() => {
-      setComments((c) => [
-        {
-          id: "c_" + (100 + c.length),
-          name: photo?.ownerUsername ?? "you",
-          handle: photo?.ownerUsername ?? "you",
-          body: draft.trim(),
-          when: "Just now",
-          mine: true,
-        },
-        ...c,
-      ]);
-      setDraft("");
-      setPosting(false);
-      setToast("Comment posted.");
-    }, 450);
-    return () => clearTimeout(t);
-  }, [posting, draft, photo]);
+    let cancelled = false;
+    if (!photoId) return undefined;
+    (async () => {
+      setCommentsStatus("loading");
+      setCommentsError("");
+      const { data, error } = await api.GET("/photos/{id}/comments", {
+        params: { path: { id: photoId } },
+      });
+      if (cancelled) return;
+      if (error) {
+        setCommentsStatus("error");
+        setCommentsError(error.message ?? "Comments could not be loaded.");
+        return;
+      }
+      setComments(data.items ?? []);
+      setCommentsStatus("ready");
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [photoId]);
 
   React.useEffect(() => {
     if (!toast) return;
@@ -172,7 +159,7 @@ export default function Screen() {
     setLikes(data.likesCount);
   };
 
-  const submitComment = (e) => {
+  const submitComment = async (e) => {
     e.preventDefault();
     const text = draft.trim();
     if (!text) {
@@ -187,6 +174,18 @@ export default function Screen() {
     }
     setFieldError("");
     setPosting(true);
+    const { data, error } = await api.POST("/photos/{id}/comments", {
+      params: { path: { id: photo.id } },
+      body: { text },
+    });
+    setPosting(false);
+    if (error) {
+      setFieldError(error.message ?? "This comment could not be posted.");
+      return;
+    }
+    setComments((c) => [...c, data]);
+    setDraft("");
+    setToast("Comment posted.");
   };
 
   const sendReport = (e) => {
@@ -202,7 +201,17 @@ export default function Screen() {
     setReasonError("");
   };
 
-  const removeComment = (id) => {
+  const removeComment = async (id) => {
+    setDeletingCommentId(id);
+    setCommentDeleteError("");
+    const { error } = await api.DELETE("/comments/{id}", {
+      params: { path: { id } },
+    });
+    setDeletingCommentId(null);
+    if (error) {
+      setCommentDeleteError(error.message ?? "This comment could not be deleted.");
+      return;
+    }
     setComments((c) => c.filter((x) => x.id !== id));
     setCommentConfirm(null);
     setToast("Comment deleted.");
@@ -491,7 +500,7 @@ export default function Screen() {
               />
             </div>
             <div className="p-3" style={{ borderLeft: "1px solid " + LINE }}>
-              <Stat label="Comments" value={String(comments.length)} hint="newest first" />
+              <Stat label="Comments" value={String(comments.length)} hint="oldest first" />
             </div>
             <div className="p-3" style={{ borderLeft: "1px solid " + LINE }}>
               <Stat label="Shown in" value="Explore" hint="public photo" />
@@ -532,9 +541,7 @@ export default function Screen() {
             <Label htmlFor="comment-body" style={{ fontSize: 12 }}>
               Add a comment
             </Label>
-            <p style={Object.assign({}, label, { marginTop: 4 })}>
-              Posted as @{photo.ownerUsername}, up to {LIMIT} characters.
-            </p>
+            <p style={Object.assign({}, label, { marginTop: 4 })}>Up to {LIMIT} characters.</p>
             <Textarea
               id="comment-body"
               rows={3}
@@ -569,7 +576,15 @@ export default function Screen() {
             </div>
           </form>
 
-          {comments.length === 0 ? (
+          {commentsStatus === "loading" ? (
+            <p role="status" className="mt-4" style={{ fontSize: 14, color: MUTED }}>
+              Loading comments...
+            </p>
+          ) : commentsStatus === "error" ? (
+            <p role="alert" className="mt-4 flex items-center gap-2" style={{ fontSize: 14 }}>
+              <AlertCircle size={16} aria-hidden="true" /> {commentsError}
+            </p>
+          ) : comments.length === 0 ? (
             <div className="mt-4" style={card}>
               <Empty
                 title="No comments on this photo"
@@ -581,19 +596,18 @@ export default function Screen() {
               {comments.map((c) => (
                 <li key={c.id} className="mv-in py-3" style={{ borderTop: "1px solid " + LINE }}>
                   <div className="flex gap-3">
-                    <Avatar name={c.name} />
+                    <Avatar name={c.authorUsername} />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-baseline gap-x-2">
                         <span className="font-medium" style={{ fontSize: 14 }}>
-                          {c.name}
+                          {c.authorUsername}
                         </span>
-                        <span style={label}>@{c.handle}</span>
                         <span className="ml-auto" style={label}>
-                          {c.when}
+                          {c.createdAt}
                         </span>
                       </div>
                       <p className="mt-1" style={{ fontSize: 14, lineHeight: 1.5 }}>
-                        {c.body}
+                        {c.text}
                       </p>
                       <div className="flex flex-wrap items-center gap-3">
                         {reported[c.id] ? (
@@ -604,7 +618,7 @@ export default function Screen() {
                             <Check size={12} aria-hidden="true" /> Reported
                           </span>
                         ) : null}
-                        {!c.mine ? (
+                        {!c.canDelete ? (
                           <button
                             className="underline underline-offset-2"
                             style={{ fontSize: 12, color: MUTED, minHeight: 44, paddingRight: 4 }}
@@ -617,16 +631,19 @@ export default function Screen() {
                             Report comment
                           </button>
                         ) : null}
-                        <button
-                          className="underline underline-offset-2"
-                          style={{ fontSize: 12, color: MUTED, minHeight: 44, paddingInline: 4 }}
-                          onClick={() => {
-                            setCommentConfirm(c.id);
-                            setReportFor(null);
-                          }}
-                        >
-                          Delete comment
-                        </button>
+                        {c.canDelete ? (
+                          <button
+                            className="underline underline-offset-2"
+                            style={{ fontSize: 12, color: MUTED, minHeight: 44, paddingInline: 4 }}
+                            onClick={() => {
+                              setCommentConfirm(c.id);
+                              setReportFor(null);
+                              setCommentDeleteError("");
+                            }}
+                          >
+                            Delete comment
+                          </button>
+                        ) : null}
                       </div>
 
                       {commentConfirm === c.id ? (
@@ -637,14 +654,23 @@ export default function Screen() {
                           style={Object.assign({}, card, { backgroundColor: FILL })}
                         >
                           <p style={{ fontSize: 14 }}>
-                            Delete this comment from {c.mine ? "yourself" : c.name}? It disappears
-                            for everyone.
+                            Delete this comment from {c.authorUsername}? It disappears for everyone.
                           </p>
+                          {commentDeleteError ? (
+                            <p
+                              role="alert"
+                              className="mt-2 flex items-center gap-2"
+                              style={{ fontSize: 12 }}
+                            >
+                              <AlertCircle size={14} aria-hidden="true" /> {commentDeleteError}
+                            </p>
+                          ) : null}
                           <div className="mt-2 flex gap-2">
                             <Button
                               size="sm"
                               variant="secondary"
                               style={{ borderRadius: 1 }}
+                              disabled={deletingCommentId === c.id}
                               onClick={() => setCommentConfirm(null)}
                             >
                               Keep it
@@ -652,9 +678,10 @@ export default function Screen() {
                             <Button
                               size="sm"
                               style={{ borderRadius: 1 }}
+                              disabled={deletingCommentId === c.id}
                               onClick={() => removeComment(c.id)}
                             >
-                              Delete comment
+                              {deletingCommentId === c.id ? "Deleting…" : "Delete comment"}
                             </Button>
                           </div>
                         </div>
@@ -665,7 +692,7 @@ export default function Screen() {
                           className="mv-in mt-1 p-3"
                           style={Object.assign({}, card, { borderColor: FG })}
                           role="dialog"
-                          aria-label={"Report comment by " + c.name}
+                          aria-label={"Report comment by " + c.authorUsername}
                         >
                           {reported[c.id] ? (
                             <div>

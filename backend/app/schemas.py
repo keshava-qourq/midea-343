@@ -284,3 +284,46 @@ class FeedResponse(ApiModel):
     items: list[FeedItem] = []
     empty_state_message: str | None = None
     next_cursor: str | None = None
+
+
+COMMENT_MAX_LENGTH = 500
+"""The longest comment text POST /photos/{id}/comments accepts (AC-035, TC-097); an
+empty comment or one longer than this is rejected here, as a standard FastAPI 422
+validation error, before any handler runs."""
+
+
+class CommentCreateRequest(ApiModel):
+    """Body of POST /photos/{id}/comments: the comment text to post (AC-034).
+
+    Empty text, or text longer than COMMENT_MAX_LENGTH, is rejected here, as a standard
+    FastAPI 422 validation error, before any handler runs (AC-035, TC-096, TC-097)."""
+
+    text: str = Field(min_length=1, max_length=COMMENT_MAX_LENGTH)
+
+
+class CommentResponse(ApiModel):
+    """One comment on a photo: its text, its author's username (AC-034), and whether the
+    caller may delete it. `can_delete` is True only when the caller is the comment's
+    author or the photo's owner (AC-036)."""
+
+    id: str
+    photo_id: str
+    author_username: str
+    text: str
+    created_at: str
+    can_delete: bool = False
+
+
+class CommentListResponse(ApiModel):
+    """What GET /photos/{id}/comments returns: every comment on the photo, oldest
+    first, each with its author's username (AC-034)."""
+
+    items: list[CommentResponse] = []
+
+
+class CommentDeleteResponse(ApiModel):
+    """What DELETE /comments/{id} returns once the comment is removed from the photo
+    (AC-036)."""
+
+    id: str
+    message: str = "Comment deleted."

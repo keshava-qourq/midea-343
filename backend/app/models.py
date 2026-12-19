@@ -157,3 +157,32 @@ class Notification(Base):
     photo_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("photos.id"), nullable=True)
     is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+COMMENT_TEXT_COLUMN_LENGTH = 500
+"""Matches schemas.COMMENT_MAX_LENGTH (AC-035): the column never has to hold more than
+the API ever accepts."""
+
+
+class Comment(Base):
+    """One comment on a photo (US-011): one row per posted comment.
+
+    `text` holds the comment body, already validated against COMMENT_TEXT_COLUMN_LENGTH
+    by the request schema (AC-034, AC-035). Deleting a comment is allowed for its
+    author or for the owner of the photo it is on (AC-036), enforced in the service,
+    never only in the screen.
+    """
+
+    __tablename__ = "comments"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    photo_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("photos.id"), nullable=False, index=True
+    )
+    author_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False, index=True
+    )
+    text: Mapped[str] = mapped_column(String(COMMENT_TEXT_COLUMN_LENGTH), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    author: Mapped[User] = relationship(User, lazy="joined")
