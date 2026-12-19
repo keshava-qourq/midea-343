@@ -7,10 +7,11 @@ import { Icons } from "@/lib/icons";
 import { brand } from "@/lib/brand";
 import { useNavigate } from "@/lib/navigate";
 import { DataForm, DataList } from "@/blocks";
+import { PhotoUpload } from "@/blocks/photo-upload";
 
-const { Button, Textarea, Label, Select, Avatar, Stat, Empty } = UI;
+const { Button, Label, Select, Avatar, Stat, Empty } = UI;
 
-const { Plus, Check, X, Trash, Edit, Upload, AlertCircle, CheckCircle } = Icons;
+const { Plus, Check, X, Trash, Edit, AlertCircle, CheckCircle } = Icons;
 
 // Profile - midea-343. Analytics-dashboard look: hairlines, 1px corners, one accent.
 const hexA = (hex, a) => {
@@ -247,10 +248,6 @@ export default function Screen() {
   const [bioError, setBioError] = React.useState("");
   const [avatarDraft, setAvatarDraft] = React.useState(null);
   const [avatarError, setAvatarError] = React.useState("");
-  const [file, setFile] = React.useState(null);
-  const [caption, setCaption] = React.useState("");
-  const [upErr, setUpErr] = React.useState("");
-  const [progress, setProgress] = React.useState(0);
   const [pending, setPending] = React.useState(null);
   const [notice, setNotice] = React.useState(null);
   const [synced, setSynced] = React.useState("4 minutes ago");
@@ -302,72 +299,44 @@ export default function Screen() {
     });
   };
 
-  const pickFile = (e, forAvatar) => {
+  const pickFile = (e) => {
     const f = e.target.files && e.target.files[0];
-    const setErr = forAvatar ? setAvatarError : setUpErr;
     if (!f) return;
     if (f.type !== "image/jpeg" && f.type !== "image/png") {
-      setErr("That file is " + (f.type || "an unknown type") + ". Upload a JPG or PNG.");
+      setAvatarError("That file is " + (f.type || "an unknown type") + ". Upload a JPG or PNG.");
       e.target.value = "";
-      if (forAvatar) setAvatarDraft(null);
-      else setFile(null);
+      setAvatarDraft(null);
       return;
     }
     if (f.size > 5 * 1024 * 1024) {
-      setErr("That file is " + mb(f.size) + " MB. The limit is 5 MB.");
+      setAvatarError("That file is " + mb(f.size) + " MB. The limit is 5 MB.");
       e.target.value = "";
-      if (forAvatar) setAvatarDraft(null);
-      else setFile(null);
+      setAvatarDraft(null);
       return;
     }
-    setErr("");
-    if (forAvatar) setAvatarDraft({ name: f.name, url: URL.createObjectURL(f) });
-    else setFile({ name: f.name, size: f.size });
+    setAvatarError("");
+    setAvatarDraft({ name: f.name, url: URL.createObjectURL(f) });
   };
 
-  const share = (e) => {
-    e.preventDefault();
-    if (!file) {
-      setUpErr("Choose a JPG or PNG to upload. Nothing is posted until you pick a file.");
-      return;
-    }
-    const text = caption.trim();
-    if (text.length > 220) {
-      setUpErr(
-        "Your caption is " +
-          text.length +
-          " characters. Trim " +
-          (text.length - 220) +
-          " to fit the 220 limit.",
-      );
-      return;
-    }
-    setUpErr("");
-    setProgress(10);
-    after(160, () => setProgress(45));
-    after(340, () => setProgress(78));
-    after(540, () => setProgress(100));
-    after(760, () => {
-      const row = {
-        id: "ph-89" + Math.floor(20 + Math.random() * 70),
-        caption: text || file.name.replace(/\.[a-z]+$/i, ""),
-        created_at: "18 Dec 2026",
-        likes: 0,
-        comments: 0,
-        status: "ready",
-      };
-      setPhotos((p) => ({ ...p, "priya.r": [row, ...p["priya.r"]] }));
-      setUploads((u) => ({
-        ...u,
-        "priya.r": u["priya.r"].map((m, i) => (i === 5 ? { ...m, n: m.n + 1 } : m)),
-      }));
-      setProgress(0);
-      setFile(null);
-      setCaption("");
-      setNotice({
-        tone: "success",
-        text: "Posted to your grid. The thumbnail is rendered and location data was removed before storing.",
-      });
+  const handleUploaded = (photo) => {
+    const row = {
+      id: photo.id,
+      caption: photo.caption,
+      created_at: photo.createdAt,
+      likes: photo.likesCount || 0,
+      comments: photo.commentsCount || 0,
+      status: photo.status,
+      photo_url: photo.photoUrl,
+      thumbnail_url: photo.thumbnailUrl,
+    };
+    setPhotos((p) => ({ ...p, "priya.r": [row, ...p["priya.r"]] }));
+    setUploads((u) => ({
+      ...u,
+      "priya.r": u["priya.r"].map((m, i) => (i === 5 ? { ...m, n: m.n + 1 } : m)),
+    }));
+    setNotice({
+      tone: "success",
+      text: "Posted to your grid. The thumbnail is rendered and location data was removed before storing.",
     });
   };
 
@@ -421,7 +390,7 @@ export default function Screen() {
         : fmt(p.likes) + " likes, " + p.comments + " comments",
     meta: p.created_at,
     badge: p.status === "processing" ? "Processing" : undefined,
-    image: SHOT(i % 5),
+    image: p.thumbnail_url || p.photo_url || SHOT(i % 5),
   }));
 
   const cardStyle = {
@@ -657,7 +626,7 @@ export default function Screen() {
                   id="avatar-file"
                   type="file"
                   accept="image/jpeg,image/png"
-                  onChange={(e) => pickFile(e, true)}
+                  onChange={pickFile}
                   className="mi-f mt-1 w-full border p-2 text-[14px]"
                   style={{ borderColor: line, borderRadius: 1 }}
                 />
@@ -710,120 +679,9 @@ export default function Screen() {
               <p className="mt-1 text-[14px]" style={{ color: MUT }}>
                 JPG or PNG, up to 5 MB. Location data is stripped before the photo is stored.
               </p>
-              <form className="mt-3 space-y-3" onSubmit={share} noValidate>
-                <div className="flex flex-col gap-1">
-                  <Label htmlFor="photo-file" className={label12}>
-                    Photo file
-                  </Label>
-                  <input
-                    id="photo-file"
-                    type="file"
-                    accept="image/jpeg,image/png"
-                    onChange={(e) => pickFile(e, false)}
-                    aria-describedby="photo-help"
-                    className="mi-f w-full border p-2 text-[14px]"
-                    style={{ borderColor: line, borderRadius: 1 }}
-                  />
-                  <p id="photo-help" className={label12} style={{ color: MUT }}>
-                    No file to hand?{" "}
-                    <button
-                      type="button"
-                      className="mi-f underline"
-                      style={{ color: AC }}
-                      onClick={() => {
-                        setFile({ name: "roll-38-frame-11.jpg", size: 2411520 });
-                        setUpErr("");
-                      }}
-                    >
-                      Use a sample shot
-                    </button>
-                  </p>
-                  {file ? (
-                    <p
-                      className="mt-1 flex items-center justify-between gap-2 border p-2 text-[12px] tabular-nums"
-                      style={{ borderColor: line, borderRadius: 1 }}
-                    >
-                      <span>
-                        {file.name}, {mb(file.size)} MB
-                      </span>
-                      <button
-                        type="button"
-                        aria-label={"Remove " + file.name}
-                        className="mi-f p-1"
-                        onClick={() => setFile(null)}
-                      >
-                        <X size={14} aria-hidden="true" />
-                      </button>
-                    </p>
-                  ) : null}
-                </div>
-                <div className="flex flex-col gap-1">
-                  <Label htmlFor="caption" className={label12}>
-                    Caption
-                  </Label>
-                  <Textarea
-                    id="caption"
-                    rows={3}
-                    className="mi-f"
-                    value={caption}
-                    onChange={(e) => setCaption(e.target.value)}
-                  />
-                  <p
-                    className={"tabular-nums " + label12}
-                    style={{ color: caption.trim().length > 220 ? FG : MUT }}
-                  >
-                    {caption.trim().length} of 220 characters
-                  </p>
-                </div>
-                {upErr ? (
-                  <p
-                    role="alert"
-                    className="flex items-start gap-2 border p-2 text-[14px]"
-                    style={{ borderColor: hexA(FG, 0.3), borderRadius: 1 }}
-                  >
-                    <AlertCircle size={16} aria-hidden="true" />
-                    {upErr}
-                  </p>
-                ) : null}
-                {progress > 0 ? (
-                  <div>
-                    <div
-                      role="progressbar"
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      aria-valuenow={progress}
-                      aria-label="Upload progress"
-                      className="h-2 w-full"
-                      style={{ backgroundColor: hexA(FG, 0.08) }}
-                    >
-                      <div
-                        className="mi-bar h-2"
-                        style={{
-                          width: progress + "%",
-                          backgroundColor: AC,
-                          transition: "width 150ms cubic-bezier(0.23,1,0.32,1)",
-                        }}
-                      />
-                    </div>
-                    <p className={"mt-1 tabular-nums " + label12} style={{ color: MUT }}>
-                      Processing {progress}%, stripping location data and making the thumbnail.
-                    </p>
-                  </div>
-                ) : null}
-                <Button
-                  type="submit"
-                  disabled={progress > 0}
-                  className="mi-f min-h-[44px] w-full"
-                  style={{
-                    backgroundColor: progress > 0 ? hexA(AC, 0.5) : AC,
-                    color: "#ffffff",
-                    borderRadius: 1,
-                  }}
-                >
-                  <Upload size={16} aria-hidden="true" />{" "}
-                  {progress > 0 ? "Uploading photo" : "Share photo"}
-                </Button>
-              </form>
+              <div className="mt-3">
+                <PhotoUpload onUploaded={handleUploaded} />
+              </div>
             </section>
           ) : (
             <section className="border p-4" style={cardStyle} aria-labelledby="conn-h">

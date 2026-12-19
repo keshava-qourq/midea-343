@@ -61,3 +61,19 @@ RESET_TOKEN_INVALID = ApiError(
 """Returned by POST /auth/password-reset/confirm for a token that is unknown, expired or
 already used alike (AC-012, NFR-005): the caller is prompted to request a new reset
 email."""
+
+INVALID_PHOTO_FILE = ApiError(
+    code="INVALID_PHOTO_FILE",
+    status=400,
+    message="Only JPG and PNG files up to 5MB are allowed.",
+)
+"""Returned by POST /photos for a file that is not JPG/PNG or is larger than 5MB alike
+(AC-020): the message states the allowed formats and size limit either way."""
+
+PHOTO_NOT_FOUND = ApiError(
+    code="PHOTO_NOT_FOUND",
+    status=404,
+    message="This photo does not exist or is no longer available.",
+)
+"""Returned by GET /photos/{id} when the photo was removed or its owner has been
+banned."""

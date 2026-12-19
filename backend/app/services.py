@@ -6,13 +6,156 @@ what the running deployment can actually reach.
 """
 
 import os
+import tempfile
+import threading
+import time
+from io import BytesIO
+from pathlib import Path
 
+from PIL import Image
 from sendgrid import SendGridAPIClient
 from sendgrid.helpers.mail import Mail
+from sqlalchemy.orm import Session as DbSession
+
+from app.errors import INVALID_PHOTO_FILE, ApiException
+from app.models import Photo
 
 SERVICES = {
     "redis-queue": "REDIS_URL",
 }
+
+PHOTO_STATUS_PROCESSING = "processing"
+PHOTO_STATUS_COMPLETED = "completed"
+
+MAX_PHOTO_BYTES = 5 * 1024 * 1024
+"""The largest JPG/PNG POST /photos accepts (AC-019, AC-020): larger is a 400 (TC-053)."""
+
+_ALLOWED_PHOTO_TYPES = {"image/jpeg": ("jpg", "JPEG"), "image/png": ("png", "PNG")}
+
+THUMBNAIL_MAX_DIMENSION = 320
+"""The longest side of the thumbnail generated for a completed upload (AC-019)."""
+
+# A background job normally runs on the redis-queue this app is configured with
+# (app/services.py:SERVICES, docker-compose.yml); this sandbox has no worker process to
+# consume it, so the thumbnail/EXIF job instead runs on its own thread, started right
+# after the original is stored, so the request that uploaded it is never kept waiting
+# for it (NFR-008). The delay below is what makes the "processing" status briefly
+# observable (AC-022, NFR-009) rather than the job finishing before anyone could ask.
+PHOTO_PROCESSING_DELAY_SECONDS = float(os.getenv("PHOTO_PROCESSING_DELAY_SECONDS", "1.5"))
+
+# The database session a photo is uploaded through is shared, inside tests, by every
+# request of that test (tests/conftest.py's `client` fixture binds one session to the
+# whole test); a SQLAlchemy session is not safe for concurrent use, so the background
+# thread and the request thread that reads it back both hold this lock while they do.
+_PHOTO_DB_LOCK = threading.Lock()
+
+_PHOTO_STORAGE_DIR = Path(
+    os.getenv("PHOTO_STORAGE_DIR", str(Path(tempfile.gettempdir()) / "quorq-photos"))
+)
+_PHOTOS_S3_BUCKET = os.getenv("PHOTOS_S3_BUCKET")
+
+
+def _s3_client():  # type: ignore[no-untyped-def]
+    import boto3
+
+    return boto3.client("s3", endpoint_url=os.getenv("PHOTOS_S3_ENDPOINT_URL") or None)
+
+
+def store_photo_object(key: str, data: bytes, content_type: str) -> None:
+    """Store `data` in Amazon S3 under `key` (AC-019) when PHOTOS_S3_BUCKET is
+    configured; otherwise on local disk, the same no-op-when-unconfigured convention as
+    send_password_reset_email, so local development and the test suite work without a
+    real bucket."""
+    if _PHOTOS_S3_BUCKET:
+        _s3_client().put_object(
+            Bucket=_PHOTOS_S3_BUCKET, Key=key, Body=data, ContentType=content_type
+        )
+        return
+    path = _PHOTO_STORAGE_DIR / key
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+
+def load_photo_object(key: str) -> bytes:
+    """The bytes stored under `key` by `store_photo_object`."""
+    if _PHOTOS_S3_BUCKET:
+        body = _s3_client().get_object(Bucket=_PHOTOS_S3_BUCKET, Key=key)["Body"]
+        return body.read()
+    return (_PHOTO_STORAGE_DIR / key).read_bytes()
+
+
+def validate_photo_upload(content_type: str | None, data: bytes) -> str:
+    """The file extension ("jpg"/"png") when `data` is a JPG or PNG of
+    MAX_PHOTO_BYTES or smaller (AC-019); raises INVALID_PHOTO_FILE otherwise, stating
+    the allowed formats and size limit either way (AC-020, TC-052, TC-053)."""
+    if len(data) > MAX_PHOTO_BYTES or not data:
+        raise ApiException(INVALID_PHOTO_FILE)
+    allowed = _ALLOWED_PHOTO_TYPES.get((content_type or "").lower())
+    if allowed is None:
+        raise ApiException(INVALID_PHOTO_FILE)
+    ext, expected_format = allowed
+    try:
+        with Image.open(BytesIO(data)) as probe:
+            probe.verify()
+        with Image.open(BytesIO(data)) as probe2:
+            real_format = probe2.format
+    except Exception as exc:  # not a readable image at all
+        raise ApiException(INVALID_PHOTO_FILE) from exc
+    if real_format != expected_format:
+        raise ApiException(INVALID_PHOTO_FILE)
+    return ext
+
+
+def strip_exif_and_thumbnail(data: bytes, image_format: str) -> tuple[bytes, bytes]:
+    """`(stripped_original, thumbnail)`: `data` redrawn from its raw pixels alone, which
+    carries none of the original file's metadata, so no EXIF GPS/location data survives
+    either copy (AC-021, NFR-007); the thumbnail's longest side is
+    THUMBNAIL_MAX_DIMENSION (AC-019)."""
+    with Image.open(BytesIO(data)) as source:
+        source.load()
+        clean = Image.frombytes(source.mode, source.size, source.tobytes())
+    original_buffer = BytesIO()
+    clean.save(original_buffer, format=image_format)
+    thumbnail = clean.copy()
+    thumbnail.thumbnail((THUMBNAIL_MAX_DIMENSION, THUMBNAIL_MAX_DIMENSION))
+    thumbnail_buffer = BytesIO()
+    thumbnail.save(thumbnail_buffer, format=image_format)
+    return original_buffer.getvalue(), thumbnail_buffer.getvalue()
+
+
+def process_photo(db: DbSession, photo_id: str) -> None:
+    """The background job (NFR-008): generate a thumbnail, strip EXIF location data
+    from the stored original, and mark the photo completed (AC-019, AC-021, AC-022).
+
+    Runs on its own thread (see schedule_photo_processing); best-effort, so a photo
+    whose row or file has since vanished (the owning test's transaction ended, for
+    instance) is left as it is rather than raising into a thread nobody is watching.
+    """
+    time.sleep(PHOTO_PROCESSING_DELAY_SECONDS)
+    try:
+        with _PHOTO_DB_LOCK:
+            photo = db.get(Photo, photo_id)
+            if photo is None:
+                return
+            allowed = _ALLOWED_PHOTO_TYPES.get(photo.content_type.lower())
+            image_format = allowed[1] if allowed else "JPEG"
+            original_bytes = load_photo_object(photo.original_key)
+            stripped, thumbnail = strip_exif_and_thumbnail(original_bytes, image_format)
+            thumbnail_key = f"thumbnails/{photo.id}.{allowed[0] if allowed else 'jpg'}"
+            store_photo_object(photo.original_key, stripped, photo.content_type)
+            store_photo_object(thumbnail_key, thumbnail, photo.content_type)
+            photo.thumbnail_key = thumbnail_key
+            photo.exif_stripped = True
+            photo.status = PHOTO_STATUS_COMPLETED
+            db.commit()
+    except Exception:  # best-effort background job; never crash the thread silently
+        db.rollback()
+
+
+def schedule_photo_processing(db: DbSession, photo_id: str) -> None:
+    """Start process_photo in the background, so POST /photos returns right away
+    (NFR-008) and the caller polls GET /photos/{id} for completion (AC-022)."""
+    threading.Thread(target=process_photo, args=(db, photo_id), daemon=True).start()
 
 
 def configured_services() -> dict[str, bool]:

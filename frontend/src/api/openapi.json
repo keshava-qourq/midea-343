@@ -267,6 +267,196 @@
         }
       }
     },
+    "/feed": {
+      "get": {
+        "tags": [
+          "Feed"
+        ],
+        "summary": "Get Feed",
+        "description": "The signed-in caller's home feed (AC-005). Empty until photos and follows exist.",
+        "operationId": "get_feed_feed_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/admin/users/{id}/ban": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Ban User",
+        "description": "Ban the user named by `id`, ending every active session of theirs (NFR-003).",
+        "operationId": "ban_user_admin_users__id__ban_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BanUserResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/photos": {
+      "post": {
+        "tags": [
+          "Photos"
+        ],
+        "summary": "Upload Photo",
+        "description": "Accept a JPG/PNG of 5MB or smaller with `caption`, store the original in S3, and\nenqueue the thumbnail/EXIF-stripping job (AC-019, AC-020, AC-022).",
+        "operationId": "upload_photo_photos_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_photo_photos_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoUploadResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Only JPG and PNG files up to 5MB are allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/photos/{id}": {
+      "get": {
+        "tags": [
+          "Photos"
+        ],
+        "summary": "Get Photo",
+        "description": "The full-size photo named by `id`, with its caption, likes and comments, and its\nprocessing status (AC-019, AC-022); 404 when it was removed or its owner is banned.",
+        "operationId": "get_photo_photos__id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This photo does not exist or is no longer available.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -290,6 +480,37 @@
   },
   "components": {
     "schemas": {
+      "BanUserResponse": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "User banned."
+          }
+        },
+        "type": "object",
+        "title": "BanUserResponse"
+      },
+      "Body_upload_photo_photos_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "title": "File"
+          },
+          "caption": {
+            "type": "string",
+            "maxLength": 2200,
+            "title": "Caption"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file",
+          "caption"
+        ],
+        "title": "Body_upload_photo_photos_post"
+      },
       "CurrentUser": {
         "properties": {
           "id": {
@@ -331,6 +552,65 @@
         ],
         "title": "ErrorResponse",
         "description": "The body of every error an endpoint in this story returns."
+      },
+      "FeedItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "photoUrl": {
+            "type": "string",
+            "title": "Photourl"
+          },
+          "caption": {
+            "type": "string",
+            "title": "Caption"
+          },
+          "ownerUsername": {
+            "type": "string",
+            "title": "Ownerusername"
+          },
+          "createdAt": {
+            "type": "string",
+            "title": "Createdat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "photoUrl",
+          "caption",
+          "ownerUsername",
+          "createdAt"
+        ],
+        "title": "FeedItem"
+      },
+      "FeedResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FeedItem"
+            },
+            "type": "array",
+            "title": "Items",
+            "default": []
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor"
+          }
+        },
+        "type": "object",
+        "title": "FeedResponse",
+        "description": "What GET /feed returns: the home feed, newest first, or the empty state."
       },
       "HTTPValidationError": {
         "properties": {
@@ -451,6 +731,95 @@
         "type": "object",
         "title": "PasswordResetRequestResponse",
         "description": "What POST /auth/password-reset/request returns: the same confirmation whether or\nnot the email is registered, so account existence is never revealed (AC-010,\nNFR-004)."
+      },
+      "PhotoResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "ownerUsername": {
+            "type": "string",
+            "title": "Ownerusername"
+          },
+          "caption": {
+            "type": "string",
+            "title": "Caption"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "photoUrl": {
+            "type": "string",
+            "title": "Photourl"
+          },
+          "thumbnailUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnailurl"
+          },
+          "likesCount": {
+            "type": "integer",
+            "title": "Likescount",
+            "default": 0
+          },
+          "commentsCount": {
+            "type": "integer",
+            "title": "Commentscount",
+            "default": 0
+          },
+          "createdAt": {
+            "type": "string",
+            "title": "Createdat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "ownerUsername",
+          "caption",
+          "status",
+          "photoUrl",
+          "createdAt"
+        ],
+        "title": "PhotoResponse",
+        "description": "What GET /photos/{id} returns: the full-size photo with its caption, likes and\ncomments (AC-019), its processing status (AC-022), and a thumbnail once processing\nhas completed. The stored and displayed image never carries EXIF location data\n(AC-021, NFR-007)."
+      },
+      "PhotoUploadResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "caption": {
+            "type": "string",
+            "title": "Caption"
+          },
+          "createdAt": {
+            "type": "string",
+            "title": "Createdat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "caption",
+          "createdAt"
+        ],
+        "title": "PhotoUploadResponse",
+        "description": "What POST /photos returns once the original is stored in S3 (AC-019): the new\nphoto's id and its processing status, so the caller can poll GET /photos/{id} until\nthe thumbnail and EXIF stripping finish (AC-022, NFR-008, NFR-009)."
       },
       "SignupRequest": {
         "properties": {

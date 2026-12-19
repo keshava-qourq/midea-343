@@ -126,3 +126,35 @@ class ErrorResponse(ApiModel):
 
     code: str
     message: str
+
+
+CAPTION_MAX_LENGTH = 2200
+"""The longest caption POST /photos accepts (AC-019); longer is a 422 (TC-051)."""
+
+
+class PhotoUploadResponse(ApiModel):
+    """What POST /photos returns once the original is stored in S3 (AC-019): the new
+    photo's id and its processing status, so the caller can poll GET /photos/{id} until
+    the thumbnail and EXIF stripping finish (AC-022, NFR-008, NFR-009)."""
+
+    id: str
+    status: str
+    caption: str
+    created_at: str
+
+
+class PhotoResponse(ApiModel):
+    """What GET /photos/{id} returns: the full-size photo with its caption, likes and
+    comments (AC-019), its processing status (AC-022), and a thumbnail once processing
+    has completed. The stored and displayed image never carries EXIF location data
+    (AC-021, NFR-007)."""
+
+    id: str
+    owner_username: str
+    caption: str
+    status: str
+    photo_url: str
+    thumbnail_url: str | None = None
+    likes_count: int = 0
+    comments_count: int = 0
+    created_at: str

@@ -127,6 +127,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/feed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Feed
+         * @description The signed-in caller's home feed (AC-005). Empty until photos and follows exist.
+         */
+        get: operations["get_feed_feed_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{id}/ban": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ban User
+         * @description Ban the user named by `id`, ending every active session of theirs (NFR-003).
+         */
+        post: operations["ban_user_admin_users__id__ban_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Photo
+         * @description Accept a JPG/PNG of 5MB or smaller with `caption`, store the original in S3, and
+         *     enqueue the thumbnail/EXIF-stripping job (AC-019, AC-020, AC-022).
+         */
+        post: operations["upload_photo_photos_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/photos/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Photo
+         * @description The full-size photo named by `id`, with its caption, likes and comments, and its
+         *     processing status (AC-019, AC-022); 404 when it was removed or its owner is banned.
+         */
+        get: operations["get_photo_photos__id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -151,6 +233,24 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** BanUserResponse */
+        BanUserResponse: {
+            /**
+             * Message
+             * @default User banned.
+             */
+            message: string;
+        };
+        /** Body_upload_photo_photos_post */
+        Body_upload_photo_photos_post: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+            /** Caption */
+            caption: string;
+        };
         /** CurrentUser */
         CurrentUser: {
             /** Id */
@@ -169,6 +269,32 @@ export interface components {
             code: string;
             /** Message */
             message: string;
+        };
+        /** FeedItem */
+        FeedItem: {
+            /** Id */
+            id: string;
+            /** Photourl */
+            photoUrl: string;
+            /** Caption */
+            caption: string;
+            /** Ownerusername */
+            ownerUsername: string;
+            /** Createdat */
+            createdAt: string;
+        };
+        /**
+         * FeedResponse
+         * @description What GET /feed returns: the home feed, newest first, or the empty state.
+         */
+        FeedResponse: {
+            /**
+             * Items
+             * @default []
+             */
+            items: components["schemas"]["FeedItem"][];
+            /** Nextcursor */
+            nextCursor?: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -250,6 +376,55 @@ export interface components {
              * @default If that email is registered, a password reset link has been sent.
              */
             message: string;
+        };
+        /**
+         * PhotoResponse
+         * @description What GET /photos/{id} returns: the full-size photo with its caption, likes and
+         *     comments (AC-019), its processing status (AC-022), and a thumbnail once processing
+         *     has completed. The stored and displayed image never carries EXIF location data
+         *     (AC-021, NFR-007).
+         */
+        PhotoResponse: {
+            /** Id */
+            id: string;
+            /** Ownerusername */
+            ownerUsername: string;
+            /** Caption */
+            caption: string;
+            /** Status */
+            status: string;
+            /** Photourl */
+            photoUrl: string;
+            /** Thumbnailurl */
+            thumbnailUrl?: string | null;
+            /**
+             * Likescount
+             * @default 0
+             */
+            likesCount: number;
+            /**
+             * Commentscount
+             * @default 0
+             */
+            commentsCount: number;
+            /** Createdat */
+            createdAt: string;
+        };
+        /**
+         * PhotoUploadResponse
+         * @description What POST /photos returns once the original is stored in S3 (AC-019): the new
+         *     photo's id and its processing status, so the caller can poll GET /photos/{id} until
+         *     the thumbnail and EXIF stripping finish (AC-022, NFR-008, NFR-009).
+         */
+        PhotoUploadResponse: {
+            /** Id */
+            id: string;
+            /** Status */
+            status: string;
+            /** Caption */
+            caption: string;
+            /** Createdat */
+            createdAt: string;
         };
         /**
          * SignupRequest
@@ -491,6 +666,139 @@ export interface operations {
             };
             /** @description This password reset link is invalid, expired or already used. Request a new one. */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_feed_feed_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedResponse"];
+                };
+            };
+        };
+    };
+    ban_user_admin_users__id__ban_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BanUserResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_photo_photos_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_photo_photos_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoUploadResponse"];
+                };
+            };
+            /** @description Only JPG and PNG files up to 5MB are allowed. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_photo_photos__id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoResponse"];
+                };
+            };
+            /** @description This photo does not exist or is no longer available. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
