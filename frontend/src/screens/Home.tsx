@@ -7,84 +7,17 @@ import { Icons } from "@/lib/icons";
 import { brand } from "@/lib/brand";
 import { useNavigate } from "@/lib/navigate";
 import { api } from "@/api/client";
-import { clearSessionToken, getSessionToken } from "@/lib/api";
+import { clearSessionToken, getSessionToken, mediaUrl } from "@/lib/api";
 import { PhotoUpload } from "@/blocks/photo-upload";
 
-const { Button, Input, Textarea, Label, Select, Avatar, Separator, Stat, Empty } = UI;
+const { Button, Input, Label, Avatar, Separator, Stat, Empty } = UI;
 
-const { Check, X, Users, Bell, Home, FileText, Clock, Upload, AlertCircle, CheckCircle } = Icons;
+const { Check, X, Users, Bell, FileText, AlertCircle, CheckCircle } = Icons;
 
-// Home: feed from followed users, inline likes and comments, upload composer, notification tray, log out.
-const ME = { username: "maren.koster", display_name: "Maren Koster" };
-const CAPTION_MAX = 180;
+// Home: feed from followed users (US-009), notification tray, upload composer, log out.
 const COMMENT_MAX = 280;
-const MAX_BYTES = 5 * 1024 * 1024;
 const HAIR = brand.neutralColor + "33";
 const MUTED = brand.neutralColor;
-
-const SEED_POSTS = [
-  {
-    id: "ph_8142",
-    username: "jonas.reitsma",
-    display_name: "Jonas Reitsma",
-    caption: "Ferry out of Terschelling. The light held for about four minutes.",
-    like_count: 38,
-    liked: false,
-    created_at: "Today, 08:12",
-    comments: [
-      { id: "c_511", author: "helene.dubois", body: "That horizon line is perfect." },
-      { id: "c_512", author: "sam.oko", body: "Which ferry, the 07:30?" },
-    ],
-    comment_count: 4,
-  },
-  {
-    id: "ph_8139",
-    username: "ana.bezerra",
-    display_name: "Ana Bezerra",
-    caption: "Cold brew, second attempt. The grind was still too fine.",
-    like_count: 12,
-    liked: true,
-    created_at: "Today, 07:04",
-    comments: [{ id: "c_509", author: "toby.m", body: "Coarser and 16 hours. Trust me." }],
-    comment_count: 1,
-  },
-  {
-    id: "ph_8131",
-    username: "toby.m",
-    display_name: "Toby Mwangi",
-    caption: "Bike repair on the kitchen table again. New chain, same old frame from 2009.",
-    like_count: 64,
-    liked: false,
-    created_at: "Yesterday, 21:36",
-    comments: [
-      { id: "c_498", author: "jonas.reitsma", body: "The frame will outlive us both." },
-      { id: "c_499", author: "ana.bezerra", body: "Kitchen table workshop is the only workshop." },
-    ],
-    comment_count: 9,
-  },
-  {
-    id: "ph_8127",
-    username: "helene.dubois",
-    display_name: "Hélène Dubois",
-    caption: "Market day in Sète. Bought more olives than any one person needs.",
-    like_count: 97,
-    liked: true,
-    created_at: "Yesterday, 17:50",
-    comments: [{ id: "c_487", author: "noor.haddad", body: "Which stall? I am there Saturday." }],
-    comment_count: 14,
-  },
-  {
-    id: "ph_8119",
-    username: "sam.oko",
-    display_name: "Sam Okonkwo",
-    caption: "Rehearsal room, 23:00. Four takes before the bass line sat right.",
-    like_count: 23,
-    liked: false,
-    created_at: "Tue 16 Dec, 23:14",
-    comments: [],
-    comment_count: 0,
-  },
-];
 
 const SEED_NOTIFS = [
   {
@@ -129,13 +62,9 @@ const SEED_NOTIFS = [
   },
 ];
 
-const FEED_STATES = [
-  { value: "ready", label: "Ready" },
-  { value: "loading", label: "Loading" },
-  { value: "empty", label: "Empty, no follows" },
-  { value: "error", label: "Feed error" },
-  { value: "stale", label: "Offline, cached" },
-];
+const FALLBACK_EMPTY_MESSAGE =
+  "Your feed is empty. Find people to follow or visit the explore page to see photos.";
+const FALLBACK_ERROR_MESSAGE = "The feed could not be loaded.";
 
 const CSS = `
 .mf:focus-visible{outline:2px solid ${brand.accentColor};outline-offset:2px;border-radius:1px}
@@ -146,95 +75,13 @@ const CSS = `
 @media (prefers-reduced-motion: reduce){.mfRise,.mfFade{animation:none}}
 `;
 
-function frameStyle(i) {
-  const a = [40, 28, 34, 22, 31][i % 5];
-  const b = [18, 12, 22, 14, 16][i % 5];
-  return {
-    backgroundColor: brand.neutralColor + "14",
-    backgroundImage:
-      "linear-gradient(" +
-      (118 + i * 29) +
-      "deg, " +
-      brand.accentColor +
-      a +
-      " 0%, " +
-      brand.primaryColor +
-      b +
-      " 58%, " +
-      brand.accentColor +
-      "10 100%)",
-  };
-}
-
-function PhotoFrame({ index, alt, id, tag }) {
-  return (
-    <div
-      className="relative aspect-[4/3] w-full"
-      style={frameStyle(index)}
-      role="img"
-      aria-label={alt}
-    >
-      <div
-        className="absolute inset-2 border"
-        style={{ borderColor: brand.backgroundColor + "66" }}
-      />
-      <span
-        className="absolute bottom-3 left-3 px-2 py-1 text-xs"
-        style={{
-          backgroundColor: brand.backgroundColor,
-          color: brand.primaryColor,
-          fontVariantNumeric: "tabular-nums",
-        }}
-      >
-        {id}
-      </span>
-      {tag ? (
-        <span
-          className="absolute bottom-3 right-3 px-2 py-1 text-xs"
-          style={{ backgroundColor: brand.backgroundColor, color: MUTED }}
-        >
-          {tag}
-        </span>
-      ) : null}
-    </div>
-  );
-}
-
-function Post({ post, index, onToggleLike, onAddComment }) {
-  const [draft, setDraft] = React.useState("");
-  const [err, setErr] = React.useState("");
-  const inputRef = React.useRef(null);
-  const fieldId = "comment-" + post.id;
-
-  const submit = (e) => {
-    e.preventDefault();
-    const body = draft.trim();
-    if (!body) {
-      setErr("Write something before posting.");
-      return;
-    }
-    if (body.length > COMMENT_MAX) {
-      setErr(
-        "That is " +
-          body.length +
-          " characters. Trim " +
-          (body.length - COMMENT_MAX) +
-          " to fit 280.",
-      );
-      return;
-    }
-    setErr("");
-    setDraft("");
-    onAddComment(post.id, body);
-  };
+function Post({ item, onToggleLike, navigate }) {
+  const imgSrc = mediaUrl(item.thumbnailUrl || item.photoUrl);
 
   return (
-    <article
-      className={"border " + (post.isNew ? "mfRise" : "")}
-      style={{ borderColor: HAIR, borderRadius: 1 }}
-    >
+    <article className="border" style={{ borderColor: HAIR, borderRadius: 1 }}>
       <header className="flex items-center gap-3 p-4">
-        <Avatar name={post.display_name} />
+        <Avatar name={item.ownerUsername} />
         <div className="min-w-0">
           <button
             type="button"
@@ -242,56 +89,47 @@ function Post({ post, index, onToggleLike, onAddComment }) {
             className="mf block truncate text-sm font-semibold hover:underline"
             style={{ color: brand.primaryColor }}
           >
-            {post.display_name}
+            @{item.ownerUsername}
           </button>
-          <span className="block truncate text-xs" style={{ color: MUTED }}>
-            @{post.username}
-          </span>
         </div>
         <span
           className="ml-auto shrink-0 text-xs"
           style={{ color: MUTED, fontVariantNumeric: "tabular-nums" }}
         >
-          {post.created_at}
+          {item.createdAt}
         </span>
       </header>
 
-      <PhotoFrame
-        index={index}
-        id={post.id}
-        alt={"Photo by " + post.display_name + ": " + post.caption}
-        tag={post.exif_stripped ? "Location data removed" : null}
+      <img
+        src={imgSrc}
+        alt={"Photo by " + item.ownerUsername + ": " + item.caption}
+        className="aspect-[4/3] w-full object-cover"
       />
 
       <div className="space-y-3 p-4">
         <p className="text-sm leading-relaxed" style={{ color: brand.primaryColor }}>
-          {post.caption}
+          {item.caption}
         </p>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            aria-pressed={post.liked}
-            onClick={() => onToggleLike(post.id)}
+            aria-pressed={!!item.liked}
+            onClick={() => onToggleLike(item.id)}
             className="mf inline-flex min-h-[36px] items-center gap-2 rounded-full border px-3 text-sm transition-colors duration-150"
             style={{
-              borderColor: post.liked ? brand.accentColor : HAIR,
-              backgroundColor: post.liked ? brand.accentColor : "transparent",
-              color: post.liked ? brand.backgroundColor : brand.primaryColor,
+              borderColor: item.liked ? brand.accentColor : HAIR,
+              backgroundColor: item.liked ? brand.accentColor : "transparent",
+              color: item.liked ? brand.backgroundColor : brand.primaryColor,
             }}
           >
-            {post.liked ? <Check size={14} aria-hidden="true" /> : null}
-            {post.liked ? "Liked" : "Like"}
-            <span style={{ fontVariantNumeric: "tabular-nums" }}>{post.like_count}</span>
+            {item.liked ? <Check size={14} aria-hidden="true" /> : null}
+            {item.liked ? "Liked" : "Like"}
+            <span style={{ fontVariantNumeric: "tabular-nums" }}>{item.likesCount}</span>
           </button>
-          <button
-            type="button"
-            onClick={() => inputRef.current && inputRef.current.focus()}
-            className="mf inline-flex min-h-[36px] items-center gap-2 rounded-full border px-3 text-sm"
-            style={{ borderColor: HAIR, color: brand.primaryColor }}
-          >
-            Comment <span style={{ fontVariantNumeric: "tabular-nums" }}>{post.comment_count}</span>
-          </button>
+          <Button variant="ghost" size="sm" className="mf" onClick={() => navigate("photo-detail")}>
+            Comment <span style={{ fontVariantNumeric: "tabular-nums" }}>{item.commentsCount}</span>
+          </Button>
           <Button
             variant="ghost"
             size="sm"
@@ -301,64 +139,6 @@ function Post({ post, index, onToggleLike, onAddComment }) {
             Open photo
           </Button>
         </div>
-
-        {post.comments.length > 0 ? (
-          <ul className="space-y-2">
-            {post.comments.slice(-2).map((c) => (
-              <li key={c.id} className="text-sm">
-                <span className="font-semibold" style={{ color: brand.primaryColor }}>
-                  @{c.author}
-                </span>{" "}
-                <span style={{ color: MUTED }}>{c.body}</span>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {post.comment_count > post.comments.slice(-2).length ? (
-          <button
-            type="button"
-            onClick={() => navigate("photo-detail")}
-            className="mf text-xs underline"
-            style={{ color: MUTED }}
-          >
-            View all {post.comment_count} comments
-          </button>
-        ) : null}
-
-        <form onSubmit={submit} className="space-y-2 border-t pt-3" style={{ borderColor: HAIR }}>
-          <Label htmlFor={fieldId} className="text-xs" style={{ color: MUTED }}>
-            Add a comment as @{ME.username}
-          </Label>
-          <div className="flex gap-2">
-            <Input
-              id={fieldId}
-              ref={inputRef}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder="Say something useful"
-              aria-invalid={err ? "true" : undefined}
-              aria-describedby={err ? fieldId + "-err" : undefined}
-              className="mf flex-1"
-            />
-            <Button type="submit" variant="secondary" size="md" className="mf">
-              Post
-            </Button>
-          </div>
-          {err ? (
-            <p
-              id={fieldId + "-err"}
-              role="alert"
-              className="flex items-center gap-2 text-xs"
-              style={{ color: brand.primaryColor }}
-            >
-              <AlertCircle size={14} aria-hidden="true" /> {err}
-            </p>
-          ) : draft.length > 0 ? (
-            <p className="text-xs" style={{ color: MUTED, fontVariantNumeric: "tabular-nums" }}>
-              {draft.length}/{COMMENT_MAX}
-            </p>
-          ) : null}
-        </form>
       </div>
     </article>
   );
@@ -366,8 +146,10 @@ function Post({ post, index, onToggleLike, onAddComment }) {
 
 export default function Screen() {
   const navigate = useNavigate();
-  const [posts, setPosts] = React.useState(SEED_POSTS);
-  const [feedState, setFeedState] = React.useState("ready");
+  const [feedStatus, setFeedStatus] = React.useState("loading"); // loading | error | ready
+  const [feedItems, setFeedItems] = React.useState([]);
+  const [feedError, setFeedError] = React.useState("");
+  const [emptyMessage, setEmptyMessage] = React.useState("");
   const [notifs, setNotifs] = React.useState(SEED_NOTIFS);
   const [trayOpen, setTrayOpen] = React.useState(false);
   const [logoutOpen, setLogoutOpen] = React.useState(false);
@@ -378,6 +160,20 @@ export default function Screen() {
   const logoutRef = React.useRef(null);
 
   const unread = notifs.filter((n) => !n.is_read).length;
+
+  const loadFeed = React.useCallback(async () => {
+    setFeedStatus("loading");
+    setFeedError("");
+    const { data, error } = await api.GET("/feed");
+    if (error) {
+      setFeedStatus("error");
+      setFeedError(error.message ?? FALLBACK_ERROR_MESSAGE);
+      return;
+    }
+    setFeedItems((data.items ?? []).map((item) => ({ ...item, liked: false })));
+    setEmptyMessage(data.emptyStateMessage ?? FALLBACK_EMPTY_MESSAGE);
+    setFeedStatus("ready");
+  }, []);
 
   React.useEffect(() => {
     let active = true;
@@ -391,7 +187,9 @@ export default function Screen() {
       if (response.status === 401) {
         clearSessionToken();
         navigate("auth");
+        return;
       }
+      loadFeed();
     };
     checkSession();
     return () => {
@@ -445,22 +243,9 @@ export default function Screen() {
   };
 
   const toggleLike = (id) =>
-    setPosts((prev) =>
+    setFeedItems((prev) =>
       prev.map((p) =>
-        p.id === id ? { ...p, liked: !p.liked, like_count: p.like_count + (p.liked ? -1 : 1) } : p,
-      ),
-    );
-
-  const addComment = (id, body) =>
-    setPosts((prev) =>
-      prev.map((p) =>
-        p.id === id
-          ? {
-              ...p,
-              comments: p.comments.concat([{ id: "c_" + Date.now(), author: ME.username, body }]),
-              comment_count: p.comment_count + 1,
-            }
-          : p,
+        p.id === id ? { ...p, liked: !p.liked, likesCount: p.likesCount + (p.liked ? -1 : 1) } : p,
       ),
     );
 
@@ -484,7 +269,7 @@ export default function Screen() {
             Home
           </h1>
           <p className="mt-1 text-sm" style={{ color: MUTED }}>
-            Photos from the 86 people you follow on midea-343, newest first.
+            Photos from the people you follow, newest first.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -628,20 +413,6 @@ export default function Screen() {
         </div>
       </header>
 
-      <section className="mt-4">
-        <h2 className="sr-only">Your week at a glance</h2>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          <Stat label="New in your feed" value={String(posts.length)} hint="since Tuesday" />
-          <Stat label="People you follow" value="86" hint="+3 this week" />
-          <Stat label="Likes on your photos" value="214" hint="last 7 days" />
-          <Stat
-            label="Unread notifications"
-            value={String(unread)}
-            hint={unread ? "open the tray to read" : "all caught up"}
-          />
-        </div>
-      </section>
-
       <div className="mt-4 grid gap-4 lg:grid-cols-3">
         <section className="space-y-4 lg:col-span-2">
           <div className="flex items-baseline justify-between">
@@ -651,17 +422,7 @@ export default function Screen() {
             </span>
           </div>
 
-          {feedState === "stale" ? (
-            <p
-              className="flex items-center gap-2 border p-3 text-sm"
-              style={{ borderColor: HAIR, color: MUTED, borderRadius: 1 }}
-            >
-              <Clock size={14} aria-hidden="true" />
-              Showing photos cached at 09:12. Reconnecting to midea-343.
-            </p>
-          ) : null}
-
-          {feedState === "loading" ? (
+          {feedStatus === "loading" ? (
             <div aria-busy="true" aria-live="polite" className="space-y-4">
               <p className="text-sm" style={{ color: MUTED }}>
                 Loading photos from the people you follow.
@@ -695,28 +456,22 @@ export default function Screen() {
                 </div>
               ))}
             </div>
-          ) : feedState === "error" ? (
+          ) : feedStatus === "error" ? (
             <div className="border p-4" style={{ borderColor: HAIR, borderRadius: 1 }}>
               <h3 className="flex items-center gap-2 text-sm font-semibold">
-                <AlertCircle size={16} aria-hidden="true" /> The feed stopped at 09:02
+                <AlertCircle size={16} aria-hidden="true" /> The feed could not load
               </h3>
               <p className="mt-2 text-sm" style={{ color: MUTED }}>
-                Photo storage did not answer in time, so the newest posts are missing. Your likes
-                and comments were saved.
+                {feedError}
               </p>
-              <Button
-                size="sm"
-                variant="secondary"
-                className="mf mt-3"
-                onClick={() => setFeedState("ready")}
-              >
+              <Button size="sm" variant="secondary" className="mf mt-3" onClick={loadFeed}>
                 Load the feed again
               </Button>
             </div>
-          ) : feedState === "empty" ? (
+          ) : feedItems.length === 0 ? (
             <Empty
               title="Your feed is quiet"
-              description="You are not following anyone who has posted yet. Find people on Explore and their newest photos land here."
+              description={emptyMessage}
               action={
                 <Button
                   className="mf"
@@ -732,14 +487,8 @@ export default function Screen() {
               }
             />
           ) : (
-            posts.map((p, i) => (
-              <Post
-                key={p.id}
-                post={p}
-                index={i}
-                onToggleLike={toggleLike}
-                onAddComment={addComment}
-              />
+            feedItems.map((item) => (
+              <Post key={item.id} item={item} onToggleLike={toggleLike} navigate={navigate} />
             ))
           )}
         </section>
@@ -798,22 +547,6 @@ export default function Screen() {
             </Button>
           </section>
         </aside>
-      </div>
-
-      <div className="mt-4">
-        <Separator />
-        <div className="flex flex-wrap items-center gap-3 pt-4">
-          <Label htmlFor="feed-state" className="text-xs" style={{ color: MUTED }}>
-            Feed state preview
-          </Label>
-          <Select
-            id="feed-state"
-            value={feedState}
-            onChange={(e) => setFeedState(e.target.value)}
-            options={FEED_STATES}
-            className="mf w-48"
-          />
-        </div>
       </div>
     </div>
   );

@@ -273,7 +273,7 @@
           "Feed"
         ],
         "summary": "Get Feed",
-        "description": "The signed-in caller's home feed (AC-005): photos from users they follow,\nnewest first, eligible from the moment they follow (AC-025) and removed as soon as\nthey unfollow (AC-026). Empty until the caller follows someone with photos.",
+        "description": "The signed-in caller's home feed, newest first (AC-028, AC-030); an empty `items`\nlist with `empty_state_message` set when the caller follows no one, or those they\nfollow have no photos (AC-029).",
         "operationId": "get_feed_feed_get",
         "security": [
           {
@@ -308,6 +308,9 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Sign in to continue."
           },
           "422": {
             "description": "Validation Error",
@@ -1085,6 +1088,17 @@
             "type": "string",
             "title": "Photourl"
           },
+          "thumbnailUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnailurl"
+          },
           "caption": {
             "type": "string",
             "title": "Caption"
@@ -1092,6 +1106,16 @@
           "ownerUsername": {
             "type": "string",
             "title": "Ownerusername"
+          },
+          "likesCount": {
+            "type": "integer",
+            "title": "Likescount",
+            "default": 0
+          },
+          "commentsCount": {
+            "type": "integer",
+            "title": "Commentscount",
+            "default": 0
           },
           "createdAt": {
             "type": "string",
@@ -1106,7 +1130,8 @@
           "ownerUsername",
           "createdAt"
         ],
-        "title": "FeedItem"
+        "title": "FeedItem",
+        "description": "One photo in the home feed (AC-028): the photo, its caption, its uploader, and\nlike and comment controls."
       },
       "FeedResponse": {
         "properties": {
@@ -1117,6 +1142,17 @@
             "type": "array",
             "title": "Items",
             "default": []
+          },
+          "emptyStateMessage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emptystatemessage"
           },
           "nextCursor": {
             "anyOf": [
@@ -1132,7 +1168,7 @@
         },
         "type": "object",
         "title": "FeedResponse",
-        "description": "What GET /feed returns: the home feed, newest first, or the empty state."
+        "description": "What GET /feed returns: the caller's home feed, newest first (AC-028, AC-030), or\nan empty `items` list with `empty_state_message` set when the caller follows no one,\nor those they follow have no photos (AC-029)."
       },
       "FollowResponse": {
         "properties": {

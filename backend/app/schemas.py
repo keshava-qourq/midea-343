@@ -240,3 +240,34 @@ class PhotoDeleteResponse(ApiModel):
 
     id: str
     message: str = "Photo deleted."
+
+
+FEED_EMPTY_STATE_MESSAGE = (
+    "Your feed is empty. Find people to follow or visit the explore page to see photos."
+)
+"""Shown by GET /feed when the caller follows no one, or those they follow have no
+photos (AC-029): prompts them to find people to follow or visit explore."""
+
+
+class FeedItem(ApiModel):
+    """One photo in the home feed (AC-028): the photo, its caption, its uploader, and
+    like and comment controls."""
+
+    id: str
+    photo_url: str
+    thumbnail_url: str | None = None
+    caption: str
+    owner_username: str
+    likes_count: int = 0
+    comments_count: int = 0
+    created_at: str
+
+
+class FeedResponse(ApiModel):
+    """What GET /feed returns: the caller's home feed, newest first (AC-028, AC-030), or
+    an empty `items` list with `empty_state_message` set when the caller follows no one,
+    or those they follow have no photos (AC-029)."""
+
+    items: list[FeedItem] = []
+    empty_state_message: str | None = None
+    next_cursor: str | None = None

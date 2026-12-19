@@ -136,9 +136,9 @@ export interface paths {
         };
         /**
          * Get Feed
-         * @description The signed-in caller's home feed (AC-005): photos from users they follow,
-         *     newest first, eligible from the moment they follow (AC-025) and removed as soon as
-         *     they unfollow (AC-026). Empty until the caller follows someone with photos.
+         * @description The signed-in caller's home feed, newest first (AC-028, AC-030); an empty `items`
+         *     list with `empty_state_message` set when the caller follows no one, or those they
+         *     follow have no photos (AC-029).
          */
         get: operations["get_feed_feed_get"];
         put?: never;
@@ -435,22 +435,40 @@ export interface components {
             /** Message */
             message: string;
         };
-        /** FeedItem */
+        /**
+         * FeedItem
+         * @description One photo in the home feed (AC-028): the photo, its caption, its uploader, and
+         *     like and comment controls.
+         */
         FeedItem: {
             /** Id */
             id: string;
             /** Photourl */
             photoUrl: string;
+            /** Thumbnailurl */
+            thumbnailUrl?: string | null;
             /** Caption */
             caption: string;
             /** Ownerusername */
             ownerUsername: string;
+            /**
+             * Likescount
+             * @default 0
+             */
+            likesCount: number;
+            /**
+             * Commentscount
+             * @default 0
+             */
+            commentsCount: number;
             /** Createdat */
             createdAt: string;
         };
         /**
          * FeedResponse
-         * @description What GET /feed returns: the home feed, newest first, or the empty state.
+         * @description What GET /feed returns: the caller's home feed, newest first (AC-028, AC-030), or
+         *     an empty `items` list with `empty_state_message` set when the caller follows no one,
+         *     or those they follow have no photos (AC-029).
          */
         FeedResponse: {
             /**
@@ -458,6 +476,8 @@ export interface components {
              * @default []
              */
             items: components["schemas"]["FeedItem"][];
+            /** Emptystatemessage */
+            emptyStateMessage?: string | null;
             /** Nextcursor */
             nextCursor?: string | null;
         };
@@ -991,6 +1011,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["FeedResponse"];
                 };
+            };
+            /** @description Sign in to continue. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
