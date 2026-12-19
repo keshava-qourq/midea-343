@@ -63,6 +63,10 @@ export default function Screen() {
   const [deleteError, setDeleteError] = React.useState("");
   const cancelRef = React.useRef(null);
 
+  const [following, setFollowing] = React.useState(false);
+  const [followLoading, setFollowLoading] = React.useState(false);
+  const [followError, setFollowError] = React.useState("");
+
   React.useEffect(() => {
     if (!pending) return;
     const h = (e) => {
@@ -125,6 +129,8 @@ export default function Screen() {
       }
       setProfile(data);
       setBio(data.bio ?? "");
+      setFollowing(!!data.isFollowing);
+      setFollowError("");
       setProfileStatus("ready");
     })();
     return () => {
@@ -197,6 +203,22 @@ export default function Screen() {
       text: data?.message ?? 'Removed "' + target.title + '" from your grid.',
     });
     setPending(null);
+  };
+
+  const toggleFollow = async () => {
+    setFollowError("");
+    setFollowLoading(true);
+    const call = following ? api.DELETE : api.POST;
+    const { data, error } = await call("/users/{username}/follow", {
+      params: { path: { username: profile.username } },
+    });
+    setFollowLoading(false);
+    if (error) {
+      setFollowError(error.message ?? "That could not be done.");
+      return;
+    }
+    setFollowing(!!data.isFollowing);
+    setProfile((p) => (p ? { ...p, followersCount: data.followersCount } : p));
   };
 
   const saveProfile = async (values) => {
@@ -338,6 +360,24 @@ export default function Screen() {
             <p className="text-[14px]" style={{ color: MUT }}>
               {isSelf ? "This is you" : "Public profile"}
             </p>
+            {!isSelf ? (
+              <div className="mt-2 flex flex-col items-start gap-1">
+                <Button
+                  className="mi-f min-h-[44px]"
+                  variant={following ? "secondary" : "primary"}
+                  onClick={toggleFollow}
+                  disabled={followLoading}
+                >
+                  {following ? "Following" : "Follow"}
+                </Button>
+                {followError ? (
+                  <p role="alert" className="flex items-center gap-2 text-[12px]">
+                    <AlertCircle size={14} aria-hidden="true" />
+                    {followError}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         </div>
         <div className="flex flex-wrap items-end gap-3">

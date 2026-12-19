@@ -223,6 +223,16 @@ class UserPhotosResponse(ApiModel):
     next_cursor: str | None = None
 
 
+class FollowResponse(ApiModel):
+    """What POST /users/{username}/follow and DELETE /users/{username}/follow return:
+    the target user's username, whether the caller now follows them (AC-025, AC-026),
+    and that user's updated follower count."""
+
+    username: str
+    is_following: bool
+    followers_count: int = 0
+
+
 class PhotoDeleteResponse(ApiModel):
     """What DELETE /photos/{id} returns once the photo, its thumbnail, and its likes and
     comments are removed and it no longer appears in any grid, feed, or explore page

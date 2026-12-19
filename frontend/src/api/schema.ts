@@ -136,7 +136,9 @@ export interface paths {
         };
         /**
          * Get Feed
-         * @description The signed-in caller's home feed (AC-005). Empty until photos and follows exist.
+         * @description The signed-in caller's home feed (AC-005): photos from users they follow,
+         *     newest first, eligible from the moment they follow (AC-025) and removed as soon as
+         *     they unfollow (AC-026). Empty until the caller follows someone with photos.
          */
         get: operations["get_feed_feed_get"];
         put?: never;
@@ -328,6 +330,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/users/{username}/follow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Follow User
+         * @description Follow `username` instantly, no approval needed (AC-025): the caller follows them
+         *     immediately and their photos become eligible for the caller's home feed. Following
+         *     twice is a no-op, not an error. 404 when no such user exists (TC-088).
+         */
+        post: operations["follow_user_users__username__follow_post"];
+        /**
+         * Unfollow User
+         * @description Stop following `username` (AC-026): their photos no longer appear in the caller's
+         *     home feed. Rejected when the caller does not currently follow them (TC-091).
+         */
+        delete: operations["unfollow_user_users__username__follow_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -431,6 +460,23 @@ export interface components {
             items: components["schemas"]["FeedItem"][];
             /** Nextcursor */
             nextCursor?: string | null;
+        };
+        /**
+         * FollowResponse
+         * @description What POST /users/{username}/follow and DELETE /users/{username}/follow return:
+         *     the target user's username, whether the caller now follows them (AC-025, AC-026),
+         *     and that user's updated follower count.
+         */
+        FollowResponse: {
+            /** Username */
+            username: string;
+            /** Isfollowing */
+            isFollowing: boolean;
+            /**
+             * Followerscount
+             * @default 0
+             */
+            followersCount: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -928,7 +974,9 @@ export interface operations {
     };
     get_feed_feed_get: {
         parameters: {
-            query?: never;
+            query?: {
+                cursor?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -942,6 +990,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FeedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1263,6 +1320,95 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserPhotosResponse"];
+                };
+            };
+            /** @description This user does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    follow_user_users__username__follow_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FollowResponse"];
+                };
+            };
+            /** @description This user does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unfollow_user_users__username__follow_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FollowResponse"];
+                };
+            };
+            /** @description You are not following this user. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description This user does not exist. */

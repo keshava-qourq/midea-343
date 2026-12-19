@@ -11,7 +11,7 @@ import os
 import tempfile
 import threading
 import time
-from datetime import datetime
+from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 
@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session as DbSession
 from app.errors import (
     INVALID_AVATAR_FILE,
     INVALID_PHOTO_FILE,
+    NOT_FOLLOWING,
     PHOTO_DELETE_FORBIDDEN,
     USER_NOT_FOUND,
     ApiError,
@@ -291,6 +292,73 @@ def following_count(db: DbSession, user_id: str) -> int:
         db.scalar(select(func.count()).select_from(Follow).where(Follow.follower_id == user_id))
         or 0
     )
+
+
+def is_following(db: DbSession, follower_id: str, followee_id: str) -> bool:
+    """True when `follower_id` currently follows `followee_id` (AC-025, AC-026)."""
+    return (
+        db.scalar(
+            select(Follow).where(
+                Follow.follower_id == follower_id, Follow.followee_id == followee_id
+            )
+        )
+        is not None
+    )
+
+
+def follow_user(db: DbSession, follower: User, target: User) -> None:
+    """Make `follower` follow `target` immediately, no approval needed (AC-025): their
+    photos become eligible for `follower`'s home feed. A no-op, not an error, when
+    `follower` already follows `target`, so following twice never raises."""
+    if follower.id == target.id:
+        return
+    if is_following(db, follower.id, target.id):
+        return
+    db.add(
+        Follow(
+            follower_id=follower.id,
+            followee_id=target.id,
+            created_at=datetime.now(UTC),
+        )
+    )
+    db.commit()
+
+
+def unfollow_user(db: DbSession, follower: User, target: User) -> None:
+    """Stop `follower` following `target` (AC-026): their photos no longer appear in
+    `follower`'s home feed. Raises NOT_FOLLOWING when `follower` does not currently
+    follow `target` (TC-091)."""
+    row = db.get(Follow, (follower.id, target.id))
+    if row is None:
+        raise ApiException(NOT_FOLLOWING)
+    db.delete(row)
+    db.commit()
+
+
+def feed_photos_page(
+    db: DbSession, viewer_id: str, cursor: str | None
+) -> tuple[list[Photo], str | None]:
+    """Up to USER_PHOTOS_PAGE_SIZE photos from users `viewer_id` follows, newest first
+    (AC-025, AC-026): empty when `viewer_id` follows no one, or once every followed
+    user's photos have been removed from this follow (unfollow, or the photo was
+    deleted)."""
+    followed_ids = select(Follow.followee_id).where(Follow.follower_id == viewer_id)
+    query = select(Photo).where(Photo.owner_id.in_(followed_ids))
+    position = decode_photo_cursor(cursor) if cursor else None
+    if position is not None:
+        created_at, photo_id = position
+        query = query.where(
+            (Photo.created_at < created_at)
+            | ((Photo.created_at == created_at) & (Photo.id < photo_id))
+        )
+    query = query.order_by(Photo.created_at.desc(), Photo.id.desc()).limit(
+        USER_PHOTOS_PAGE_SIZE + 1
+    )
+    rows = list(db.scalars(query))
+    has_more = len(rows) > USER_PHOTOS_PAGE_SIZE
+    page = rows[:USER_PHOTOS_PAGE_SIZE]
+    next_cursor = encode_photo_cursor(page[-1]) if has_more and page else None
+    return page, next_cursor
 
 
 def encode_photo_cursor(photo: Photo) -> str:

@@ -273,8 +273,31 @@
           "Feed"
         ],
         "summary": "Get Feed",
-        "description": "The signed-in caller's home feed (AC-005). Empty until photos and follows exist.",
+        "description": "The signed-in caller's home feed (AC-005): photos from users they follow,\nnewest first, eligible from the moment they follow (AC-025) and removed as soon as\nthey unfollow (AC-026). Empty until the caller follows someone with photos.",
         "operationId": "get_feed_feed_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -285,13 +308,18 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
+        }
       }
     },
     "/admin/users/{id}/ban": {
@@ -786,6 +814,130 @@
         }
       }
     },
+    "/users/{username}/follow": {
+      "post": {
+        "tags": [
+          "Profiles"
+        ],
+        "summary": "Follow User",
+        "description": "Follow `username` instantly, no approval needed (AC-025): the caller follows them\nimmediately and their photos become eligible for the caller's home feed. Following\ntwice is a no-op, not an error. 404 when no such user exists (TC-088).",
+        "operationId": "follow_user_users__username__follow_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Username"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This user does not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Profiles"
+        ],
+        "summary": "Unfollow User",
+        "description": "Stop following `username` (AC-026): their photos no longer appear in the caller's\nhome feed. Rejected when the caller does not currently follow them (TC-091).",
+        "operationId": "unfollow_user_users__username__follow_delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Username"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This user does not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "You are not following this user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -981,6 +1133,30 @@
         "type": "object",
         "title": "FeedResponse",
         "description": "What GET /feed returns: the home feed, newest first, or the empty state."
+      },
+      "FollowResponse": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "isFollowing": {
+            "type": "boolean",
+            "title": "Isfollowing"
+          },
+          "followersCount": {
+            "type": "integer",
+            "title": "Followerscount",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "username",
+          "isFollowing"
+        ],
+        "title": "FollowResponse",
+        "description": "What POST /users/{username}/follow and DELETE /users/{username}/follow return:\nthe target user's username, whether the caller now follows them (AC-025, AC-026),\nand that user's updated follower count."
       },
       "HTTPValidationError": {
         "properties": {

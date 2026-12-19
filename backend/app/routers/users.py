@@ -15,11 +15,18 @@ from fastapi import APIRouter, Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session as DbSession
 
-from app.auth import SESSION_LIFETIME, find_session_by_token
+from app.auth import SESSION_LIFETIME, current_user, find_session_by_token
 from app.database import get_db
-from app.errors import USER_NOT_FOUND
+from app.errors import NOT_FOLLOWING, USER_NOT_FOUND
 from app.models import User
-from app.schemas import ErrorResponse, PhotoResponse, PublicProfileResponse, UserPhotosResponse
+from app.schemas import (
+    ErrorResponse,
+    FollowResponse,
+    PhotoResponse,
+    PublicProfileResponse,
+    UserPhotosResponse,
+)
+from app.services import follow_user as follow_user_service
 from app.services import (
     followers_count,
     following_count,
@@ -28,6 +35,7 @@ from app.services import (
     public_avatar_url,
     user_photos_page,
 )
+from app.services import unfollow_user as unfollow_user_service
 
 router = APIRouter(tags=["Profiles"])
 
@@ -134,3 +142,60 @@ def get_user_photos(
         for photo in photos
     ]
     return UserPhotosResponse(items=items, next_cursor=next_cursor)
+
+
+@router.post(
+    "/users/{username}/follow",
+    response_model=FollowResponse,
+    responses={
+        USER_NOT_FOUND.status: {
+            "model": ErrorResponse,
+            "description": USER_NOT_FOUND.message,
+        },
+    },
+)
+def follow_user(
+    username: str,
+    current: Annotated[User, Depends(current_user)],
+    db: Annotated[DbSession, Depends(get_db)],
+) -> FollowResponse:
+    """Follow `username` instantly, no approval needed (AC-025): the caller follows them
+    immediately and their photos become eligible for the caller's home feed. Following
+    twice is a no-op, not an error. 404 when no such user exists (TC-088)."""
+    target = get_user_by_username_or_404(db, username)
+    follow_user_service(db, current, target)
+    return FollowResponse(
+        username=target.username or target.email,
+        is_following=True,
+        followers_count=followers_count(db, target.id),
+    )
+
+
+@router.delete(
+    "/users/{username}/follow",
+    response_model=FollowResponse,
+    responses={
+        USER_NOT_FOUND.status: {
+            "model": ErrorResponse,
+            "description": USER_NOT_FOUND.message,
+        },
+        NOT_FOLLOWING.status: {
+            "model": ErrorResponse,
+            "description": NOT_FOLLOWING.message,
+        },
+    },
+)
+def unfollow_user(
+    username: str,
+    current: Annotated[User, Depends(current_user)],
+    db: Annotated[DbSession, Depends(get_db)],
+) -> FollowResponse:
+    """Stop following `username` (AC-026): their photos no longer appear in the caller's
+    home feed. Rejected when the caller does not currently follow them (TC-091)."""
+    target = get_user_by_username_or_404(db, username)
+    unfollow_user_service(db, current, target)
+    return FollowResponse(
+        username=target.username or target.email,
+        is_following=False,
+        followers_count=followers_count(db, target.id),
+    )

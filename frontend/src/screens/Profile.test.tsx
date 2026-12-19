@@ -220,6 +220,116 @@ describe("Profile: public profile and photo grid (AC-016, AC-017, AC-018)", () =
   });
 });
 
+describe("Profile: follow and unfollow (AC-025, AC-026, AC-027)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("[AC-025] follows a user I do not follow and the button changes to Following", async () => {
+    mockGet(
+      defaultHandlers({
+        "/users/{username}": {
+          data: makeProfile({
+            username: "tomas.ferreira",
+            canEditProfile: false,
+            canDeletePhotos: false,
+            isFollowing: false,
+            followersCount: 4,
+          }),
+        },
+      }),
+    );
+    const post = vi.spyOn(api, "POST").mockResolvedValue({
+      data: { username: "tomas.ferreira", isFollowing: true, followersCount: 5 },
+      error: undefined,
+      response: new Response(),
+    });
+
+    renderProfile(["/profile?username=tomas.ferreira"]);
+    const user = userEvent.setup();
+
+    const followBtn = await screen.findByRole("button", { name: "Follow" });
+    await user.click(followBtn);
+
+    expect(post).toHaveBeenCalledWith("/users/{username}/follow", {
+      params: { path: { username: "tomas.ferreira" } },
+    });
+    expect(await screen.findByRole("button", { name: "Following" })).toBeInTheDocument();
+    expect(await screen.findByText("5")).toBeInTheDocument();
+  });
+
+  it("[AC-026] unfollows a user I already follow and the button changes back to Follow", async () => {
+    mockGet(
+      defaultHandlers({
+        "/users/{username}": {
+          data: makeProfile({
+            username: "tomas.ferreira",
+            canEditProfile: false,
+            canDeletePhotos: false,
+            isFollowing: true,
+            followersCount: 5,
+          }),
+        },
+      }),
+    );
+    const del = vi.spyOn(api, "DELETE").mockResolvedValue({
+      data: { username: "tomas.ferreira", isFollowing: false, followersCount: 4 },
+      error: undefined,
+      response: new Response(),
+    });
+
+    renderProfile(["/profile?username=tomas.ferreira"]);
+    const user = userEvent.setup();
+
+    const unfollowBtn = await screen.findByRole("button", { name: "Following" });
+    await user.click(unfollowBtn);
+
+    expect(del).toHaveBeenCalledWith("/users/{username}/follow", {
+      params: { path: { username: "tomas.ferreira" } },
+    });
+    expect(await screen.findByRole("button", { name: "Follow" })).toBeInTheDocument();
+    expect(await screen.findByText("4")).toBeInTheDocument();
+  });
+
+  it("[AC-026] shows the server's error message when unfollow is refused", async () => {
+    mockGet(
+      defaultHandlers({
+        "/users/{username}": {
+          data: makeProfile({
+            username: "tomas.ferreira",
+            canEditProfile: false,
+            canDeletePhotos: false,
+            isFollowing: true,
+          }),
+        },
+      }),
+    );
+    vi.spyOn(api, "DELETE").mockResolvedValue({
+      data: undefined,
+      error: { code: "not_following", message: "You are not following this user." },
+      response: new Response(),
+    });
+
+    renderProfile(["/profile?username=tomas.ferreira"]);
+    const user = userEvent.setup();
+
+    const unfollowBtn = await screen.findByRole("button", { name: "Following" });
+    await user.click(unfollowBtn);
+
+    expect(await screen.findByText("You are not following this user.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Following" })).toBeInTheDocument();
+  });
+
+  it("[AC-027] shows no follow/unfollow control on my own profile", async () => {
+    mockGet(defaultHandlers());
+    renderProfile();
+
+    await screen.findByRole("button", { name: /Edit profile/i });
+    expect(screen.queryByRole("button", { name: "Follow" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Following" })).not.toBeInTheDocument();
+  });
+});
+
 describe("Profile: delete own photo (AC-023, AC-024)", () => {
   afterEach(() => {
     vi.restoreAllMocks();
