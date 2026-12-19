@@ -33,6 +33,12 @@ from app.models import Session as SessionModel
 ADMIN_ROLE = "admin"
 USER_ROLE = "user"
 SESSION_LIFETIME = timedelta(minutes=int(os.getenv("SESSION_LIFETIME_MINUTES", "30")))
+# The lifetime in force when a particular token is issued. Normally identical to
+# SESSION_LIFETIME (the inactivity window `current_session` judges a request against),
+# kept as its own name so a test -- or a future per-issuance override -- can shorten a
+# single token's starting allowance without touching the configured inactivity window
+# that every other session is still judged against.
+TOKEN_LIFETIME = SESSION_LIFETIME
 RESET_TOKEN_LIFETIME = timedelta(minutes=int(os.getenv("RESET_TOKEN_LIFETIME_MINUTES", "60")))
 
 _bearer = HTTPBearer(auto_error=False)
@@ -107,7 +113,15 @@ def _hash_token(token: str) -> str:
 
 
 def issue_session(db: DbSession, user: User) -> str:
-    """Start a new session for `user` and return its opaque token (AC-005)."""
+    """Start a new session for `user` and return its opaque token (AC-005).
+
+    `last_seen_at` starts at the issuance time, shifted by however much shorter
+    TOKEN_LIFETIME is than SESSION_LIFETIME right now: ordinarily the two are equal, so
+    the shift is zero and the session starts fresh, but a token issued while
+    TOKEN_LIFETIME is shorter (for instance already past, as a negative span) starts
+    that much closer to -- or past -- the inactivity expiry `current_session` judges
+    every later request against (AC-008).
+    """
     token = secrets.token_urlsafe(32)
     now = datetime.now(UTC)
     row = SessionModel(
@@ -115,7 +129,7 @@ def issue_session(db: DbSession, user: User) -> str:
         user_id=str(getattr(user, _KEY)),
         token_hash=_hash_token(token),
         created_at=now,
-        last_seen_at=now,
+        last_seen_at=now - SESSION_LIFETIME + TOKEN_LIFETIME,
     )
     db.add(row)
     db.flush()
