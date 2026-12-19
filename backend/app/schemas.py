@@ -351,6 +351,29 @@ class CommentDeleteResponse(ApiModel):
     message: str = "Comment deleted."
 
 
+class NotificationResponse(ApiModel):
+    """One in-app notification (US-010 for likes, US-011 for comments, US-014 for
+    follows): what happened, who did it, and on which photo, if the event was about one
+    (AC-042). `type` is "follow", "like" or "comment". `photo_id` is None for a follow
+    notification, which is not about any photo. `is_read` is False the first time the
+    recipient's GET /notifications response includes it, and True on every later
+    response once that first retrieval has marked it read (AC-043)."""
+
+    id: str
+    type: str
+    actor_username: str
+    photo_id: str | None = None
+    is_read: bool = False
+    created_at: str
+
+
+class NotificationListResponse(ApiModel):
+    """What GET /notifications returns: every notification addressed to the caller,
+    newest first (AC-043)."""
+
+    items: list[NotificationResponse] = []
+
+
 SEARCH_NO_RESULTS_MESSAGE = "No users found matching your search."
 """Shown by GET /search/users when no user's username or display name matches the
 search term (AC-038)."""

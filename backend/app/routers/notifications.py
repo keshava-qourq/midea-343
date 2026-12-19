@@ -1,9 +1,10 @@
 """GET /notifications: the signed-in caller's in-app notifications.
 
 US-010 records a notification for the photo's owner when someone else likes it
-(AC-031); US-011 records one when someone else comments on it (AC-034). This lists
-them for the recipient, newest first, so an owner can see who liked or commented on
-their photos.
+(AC-031); US-011 records one when someone else comments on it (AC-034); US-014 adds one
+when someone else follows the recipient (AC-042), and requires the list to be ordered
+newest first and marked read once viewed (AC-043), with no notification ever created
+for the recipient's own actions (AC-044).
 """
 
 from typing import Annotated
@@ -11,40 +12,27 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session as DbSession
 
-from app.api_model import ApiModel
 from app.auth import current_user
 from app.database import get_db
+from app.errors import AUTH_REQUIRED
 from app.models import User
+from app.schemas import NotificationListResponse, NotificationResponse
 from app.services import list_notifications_for_recipient
 
 router = APIRouter(tags=["Notifications"])
 
 
-class NotificationResponse(ApiModel):
-    """One in-app notification: what happened, who did it, and on which photo, if any
-    (AC-031, AC-034)."""
-
-    id: str
-    type: str
-    actor_username: str
-    photo_id: str | None = None
-    is_read: bool = False
-    created_at: str
-
-
-class NotificationListResponse(ApiModel):
-    """What GET /notifications returns: every notification addressed to the caller,
-    newest first."""
-
-    items: list[NotificationResponse] = []
-
-
-@router.get("/notifications", response_model=NotificationListResponse)
+@router.get(
+    "/notifications",
+    response_model=NotificationListResponse,
+    responses={401: {"description": AUTH_REQUIRED.message}},
+)
 def list_notifications(
     user: Annotated[User, Depends(current_user)],
     db: Annotated[DbSession, Depends(get_db)],
 ) -> NotificationListResponse:
-    """Every notification addressed to the caller, newest first (AC-031, AC-034)."""
+    """Every notification addressed to the caller, newest first, marked as read once
+    this call has returned them (AC-042, AC-043)."""
     notifications = list_notifications_for_recipient(db, user.id)
     items = []
     for notification in notifications:

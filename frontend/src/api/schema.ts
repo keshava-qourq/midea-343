@@ -482,7 +482,8 @@ export interface paths {
         };
         /**
          * List Notifications
-         * @description Every notification addressed to the caller, newest first (AC-031, AC-034).
+         * @description Every notification addressed to the caller, newest first, marked as read once
+         *     this call has returned them (AC-042, AC-043).
          */
         get: operations["list_notifications_notifications_get"];
         put?: never;
@@ -765,7 +766,7 @@ export interface components {
         /**
          * NotificationListResponse
          * @description What GET /notifications returns: every notification addressed to the caller,
-         *     newest first.
+         *     newest first (AC-043).
          */
         NotificationListResponse: {
             /**
@@ -776,8 +777,12 @@ export interface components {
         };
         /**
          * NotificationResponse
-         * @description One in-app notification: what happened, who did it, and on which photo, if any
-         *     (AC-031, AC-034).
+         * @description One in-app notification (US-010 for likes, US-011 for comments, US-014 for
+         *     follows): what happened, who did it, and on which photo, if the event was about one
+         *     (AC-042). `type` is "follow", "like" or "comment". `photo_id` is None for a follow
+         *     notification, which is not about any photo. `is_read` is False the first time the
+         *     recipient's GET /notifications response includes it, and True on every later
+         *     response once that first retrieval has marked it read (AC-043).
          */
         NotificationResponse: {
             /** Id */
@@ -2034,6 +2039,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["NotificationListResponse"];
                 };
+            };
+            /** @description Sign in to continue. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

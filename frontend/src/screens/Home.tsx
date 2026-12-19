@@ -19,49 +19,14 @@ const COMMENT_MAX = 280;
 const HAIR = brand.neutralColor + "33";
 const MUTED = brand.neutralColor;
 
-const SEED_NOTIFS = [
-  {
-    id: "n_91",
-    type: "like",
-    actor: "helene.dubois",
-    text: "liked your photo “Frost on the balcony rail”",
-    at: "Today, 09:41",
-    is_read: false,
-  },
-  {
-    id: "n_90",
-    type: "comment",
-    actor: "toby.m",
-    text: "commented: “That lens is doing a lot of work.”",
-    at: "Today, 08:58",
-    is_read: false,
-  },
-  {
-    id: "n_89",
-    type: "follow",
-    actor: "ana.bezerra",
-    text: "started following you",
-    at: "Today, 07:12",
-    is_read: false,
-  },
-  {
-    id: "n_88",
-    type: "like",
-    actor: "jonas.reitsma",
-    text: "liked your photo “Nine trams, one platform”",
-    at: "Yesterday, 22:04",
-    is_read: true,
-  },
-  {
-    id: "n_87",
-    type: "comment",
-    actor: "noor.haddad",
-    text: "commented: “Which market is this?”",
-    at: "Yesterday, 15:30",
-    is_read: true,
-  },
-];
+function notificationText(n) {
+  if (n.type === "follow") return "started following you";
+  if (n.type === "like") return "liked your photo";
+  if (n.type === "comment") return "commented on your photo";
+  return "";
+}
 
+const FALLBACK_NOTIFS_ERROR_MESSAGE = "Your notifications could not be loaded.";
 const FALLBACK_EMPTY_MESSAGE =
   "Your feed is empty. Find people to follow or visit the explore page to see photos.";
 const FALLBACK_ERROR_MESSAGE = "The feed could not be loaded.";
@@ -156,7 +121,9 @@ export default function Screen() {
   const [feedItems, setFeedItems] = React.useState([]);
   const [feedError, setFeedError] = React.useState("");
   const [emptyMessage, setEmptyMessage] = React.useState("");
-  const [notifs, setNotifs] = React.useState(SEED_NOTIFS);
+  const [notifStatus, setNotifStatus] = React.useState("loading"); // loading | error | ready
+  const [notifs, setNotifs] = React.useState([]);
+  const [notifError, setNotifError] = React.useState("");
   const [trayOpen, setTrayOpen] = React.useState(false);
   const [logoutOpen, setLogoutOpen] = React.useState(false);
   const [justPosted, setJustPosted] = React.useState(false);
@@ -165,7 +132,20 @@ export default function Screen() {
   const trayRef = React.useRef(null);
   const logoutRef = React.useRef(null);
 
-  const unread = notifs.filter((n) => !n.is_read).length;
+  const unread = notifs.filter((n) => !n.isRead).length;
+
+  const loadNotifications = React.useCallback(async () => {
+    setNotifStatus("loading");
+    setNotifError("");
+    const { data, error } = await api.GET("/notifications");
+    if (error) {
+      setNotifStatus("error");
+      setNotifError(error.message ?? FALLBACK_NOTIFS_ERROR_MESSAGE);
+      return;
+    }
+    setNotifs(data.items ?? []);
+    setNotifStatus("ready");
+  }, []);
 
   const loadFeed = React.useCallback(async () => {
     setFeedStatus("loading");
@@ -196,6 +176,7 @@ export default function Screen() {
         return;
       }
       loadFeed();
+      loadNotifications();
     };
     checkSession();
     return () => {
@@ -242,10 +223,7 @@ export default function Screen() {
   };
 
   const openTray = () => {
-    const next = !trayOpen;
-    setTrayOpen(next);
-    if (next)
-      setNotifs((ns) => ns.map((n) => (n.is_read ? n : { ...n, is_read: true, was_new: true })));
+    setTrayOpen((v) => !v);
   };
 
   const [likingId, setLikingId] = React.useState(null);
@@ -348,38 +326,68 @@ export default function Screen() {
                     <X size={16} aria-hidden="true" />
                   </button>
                 </div>
-                <ul className="max-h-[320px] overflow-auto">
-                  {notifs.map((n) => (
-                    <li
-                      key={n.id}
-                      className="flex gap-3 border-b p-3 last:border-b-0"
-                      style={{ borderColor: HAIR }}
+                {notifStatus === "loading" ? (
+                  <p className="p-3 text-sm" style={{ color: MUTED }}>
+                    Loading notifications.
+                  </p>
+                ) : notifStatus === "error" ? (
+                  <div className="p-3">
+                    <h3 className="flex items-center gap-2 text-sm font-semibold">
+                      <AlertCircle size={14} aria-hidden="true" /> Notifications could not load
+                    </h3>
+                    <p className="mt-2 text-sm" style={{ color: MUTED }}>
+                      {notifError}
+                    </p>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      className="mf mt-2"
+                      onClick={loadNotifications}
                     >
-                      <span className="mt-0.5" style={{ color: MUTED }} aria-hidden="true">
-                        {n.type === "follow" ? (
-                          <Users size={14} />
-                        ) : n.type === "like" ? (
-                          <CheckCircle size={14} />
-                        ) : (
-                          <FileText size={14} />
-                        )}
-                      </span>
-                      <div className="min-w-0 text-sm">
-                        <p>
-                          <span className="font-semibold">@{n.actor}</span>{" "}
-                          <span style={{ color: MUTED }}>{n.text}</span>
-                        </p>
-                        <p
-                          className="mt-1 text-xs"
-                          style={{ color: MUTED, fontVariantNumeric: "tabular-nums" }}
-                        >
-                          {n.at}
-                          {n.was_new ? " · marked read just now" : ""}
-                        </p>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+                      Try again
+                    </Button>
+                  </div>
+                ) : notifs.length === 0 ? (
+                  <p className="p-3 text-sm" style={{ color: MUTED }}>
+                    No notifications yet.
+                  </p>
+                ) : (
+                  <ul className="max-h-[320px] overflow-auto">
+                    {notifs.map((n) => (
+                      <li
+                        key={n.id}
+                        className="flex gap-3 border-b p-3 last:border-b-0"
+                        style={{
+                          borderColor: HAIR,
+                          backgroundColor: n.isRead ? "transparent" : brand.accentColor + "11",
+                        }}
+                      >
+                        <span className="mt-0.5" style={{ color: MUTED }} aria-hidden="true">
+                          {n.type === "follow" ? (
+                            <Users size={14} />
+                          ) : n.type === "like" ? (
+                            <CheckCircle size={14} />
+                          ) : (
+                            <FileText size={14} />
+                          )}
+                        </span>
+                        <div className="min-w-0 text-sm">
+                          <p>
+                            <span className="font-semibold">@{n.actorUsername}</span>{" "}
+                            <span style={{ color: MUTED }}>{notificationText(n)}</span>
+                          </p>
+                          <p
+                            className="mt-1 text-xs"
+                            style={{ color: MUTED, fontVariantNumeric: "tabular-nums" }}
+                          >
+                            {n.createdAt}
+                            {n.isRead ? "" : " · new"}
+                          </p>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             ) : null}
           </div>
@@ -556,20 +564,34 @@ export default function Screen() {
 
           <section className="border p-4" style={{ borderColor: HAIR, borderRadius: 1 }}>
             <h2 className="text-base font-semibold">Latest activity</h2>
-            <ul className="mt-3 space-y-3">
-              {notifs.slice(0, 3).map((n) => (
-                <li key={n.id} className="text-sm">
-                  <span className="font-semibold">@{n.actor}</span>{" "}
-                  <span style={{ color: MUTED }}>{n.text}</span>
-                  <span
-                    className="mt-1 block text-xs"
-                    style={{ color: MUTED, fontVariantNumeric: "tabular-nums" }}
-                  >
-                    {n.at}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            {notifStatus === "loading" ? (
+              <p className="mt-3 text-sm" style={{ color: MUTED }}>
+                Loading notifications.
+              </p>
+            ) : notifStatus === "error" ? (
+              <p className="mt-3 text-sm" style={{ color: MUTED }}>
+                {notifError}
+              </p>
+            ) : notifs.length === 0 ? (
+              <p className="mt-3 text-sm" style={{ color: MUTED }}>
+                No notifications yet.
+              </p>
+            ) : (
+              <ul className="mt-3 space-y-3">
+                {notifs.slice(0, 3).map((n) => (
+                  <li key={n.id} className="text-sm">
+                    <span className="font-semibold">@{n.actorUsername}</span>{" "}
+                    <span style={{ color: MUTED }}>{notificationText(n)}</span>
+                    <span
+                      className="mt-1 block text-xs"
+                      style={{ color: MUTED, fontVariantNumeric: "tabular-nums" }}
+                    >
+                      {n.createdAt}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
             <Button variant="ghost" size="sm" className="mf mt-3" onClick={openTray}>
               Open the tray
             </Button>

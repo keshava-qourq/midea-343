@@ -1313,7 +1313,7 @@
           "Notifications"
         ],
         "summary": "List Notifications",
-        "description": "Every notification addressed to the caller, newest first (AC-031, AC-034).",
+        "description": "Every notification addressed to the caller, newest first, marked as read once\nthis call has returned them (AC-042, AC-043).",
         "operationId": "list_notifications_notifications_get",
         "responses": {
           "200": {
@@ -1325,6 +1325,9 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Sign in to continue."
           }
         },
         "security": [
@@ -1799,7 +1802,7 @@
         },
         "type": "object",
         "title": "NotificationListResponse",
-        "description": "What GET /notifications returns: every notification addressed to the caller,\nnewest first."
+        "description": "What GET /notifications returns: every notification addressed to the caller,\nnewest first (AC-043)."
       },
       "NotificationResponse": {
         "properties": {
@@ -1844,7 +1847,7 @@
           "createdAt"
         ],
         "title": "NotificationResponse",
-        "description": "One in-app notification: what happened, who did it, and on which photo, if any\n(AC-031, AC-034)."
+        "description": "One in-app notification (US-010 for likes, US-011 for comments, US-014 for\nfollows): what happened, who did it, and on which photo, if the event was about one\n(AC-042). `type` is \"follow\", \"like\" or \"comment\". `photo_id` is None for a follow\nnotification, which is not about any photo. `is_read` is False the first time the\nrecipient's GET /notifications response includes it, and True on every later\nresponse once that first retrieval has marked it read (AC-043)."
       },
       "PasswordResetConfirmRequest": {
         "properties": {
