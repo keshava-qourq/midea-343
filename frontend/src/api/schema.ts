@@ -252,6 +252,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/users/{username}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Public Profile
+         * @description The public profile named `username`: avatar, bio and follower/following counts
+         *     (AC-016), an empty bio and the default placeholder avatar when neither has ever
+         *     been set (AC-017), 404 when no such user exists (TC-061), and
+         *     `can_edit_profile`/`can_delete_photos` set True only when `viewer` is this same
+         *     user viewing their own profile (AC-018, TC-065, TC-066).
+         */
+        get: operations["get_public_profile_users__username__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/{username}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get User Photos
+         * @description The photo grid for `username`, newest first (AC-016), or an empty `items` list
+         *     when they have not uploaded any (AC-017); 404 when no such user exists.
+         */
+        get: operations["get_user_photos_users__username__photos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -516,6 +561,43 @@ export interface components {
             bio: string;
         };
         /**
+         * PublicProfileResponse
+         * @description What GET /users/{username} returns: the public profile anyone may view (AC-016),
+         *     an empty bio and the default placeholder avatar when neither has ever been set
+         *     (AC-017), and `can_edit_profile`/`can_delete_photos` set True only when the caller
+         *     is signed in as this same user viewing their own profile (AC-018, TC-065, TC-066).
+         */
+        PublicProfileResponse: {
+            /** Id */
+            id: string;
+            /** Username */
+            username: string;
+            /** Bio */
+            bio: string;
+            /** Avatarurl */
+            avatarUrl?: string | null;
+            /**
+             * Followerscount
+             * @default 0
+             */
+            followersCount: number;
+            /**
+             * Followingcount
+             * @default 0
+             */
+            followingCount: number;
+            /**
+             * Caneditprofile
+             * @default false
+             */
+            canEditProfile: boolean;
+            /**
+             * Candeletephotos
+             * @default false
+             */
+            canDeletePhotos: boolean;
+        };
+        /**
          * SignupRequest
          * @description Body of POST /auth/signup: the three fields a new account needs.
          *
@@ -546,6 +628,21 @@ export interface components {
             email: string;
             /** Username */
             username: string;
+        };
+        /**
+         * UserPhotosResponse
+         * @description What GET /users/{username}/photos returns: that user's photo grid, newest first
+         *     (AC-016), or an empty `items` list as the empty-state when they have not uploaded
+         *     any photos (AC-017).
+         */
+        UserPhotosResponse: {
+            /**
+             * Items
+             * @default []
+             */
+            items: components["schemas"]["PhotoResponse"][];
+            /** Nextcursor */
+            nextCursor?: string | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -963,6 +1060,88 @@ export interface operations {
             };
             /** @description Only JPG and PNG files up to 5MB are allowed. */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_public_profile_users__username__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicProfileResponse"];
+                };
+            };
+            /** @description This user does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_user_photos_users__username__photos_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+            };
+            header?: never;
+            path: {
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserPhotosResponse"];
+                };
+            };
+            /** @description This user does not exist. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

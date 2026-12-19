@@ -19,7 +19,7 @@ from sqlalchemy import inspect
 from app import auth
 from app.database import DATABASE_URL, engine
 from app.errors import ApiException
-from app.routers import admin, feed, password_reset, photos, profile
+from app.routers import admin, feed, password_reset, photos, profile, users
 from app.routers import auth as signup
 from app.seed import seed_from_env
 from app.services import configured_services
@@ -93,6 +93,7 @@ app.include_router(feed.router)
 app.include_router(admin.router)
 app.include_router(photos.router)
 app.include_router(profile.router)
+app.include_router(users.router)
 
 
 @app.exception_handler(ApiException)

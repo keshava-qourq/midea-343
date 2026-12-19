@@ -561,6 +561,133 @@
         ]
       }
     },
+    "/users/{username}": {
+      "get": {
+        "tags": [
+          "Profiles"
+        ],
+        "summary": "Get Public Profile",
+        "description": "The public profile named `username`: avatar, bio and follower/following counts\n(AC-016), an empty bio and the default placeholder avatar when neither has ever\nbeen set (AC-017), 404 when no such user exists (TC-061), and\n`can_edit_profile`/`can_delete_photos` set True only when `viewer` is this same\nuser viewing their own profile (AC-018, TC-065, TC-066).",
+        "operationId": "get_public_profile_users__username__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Username"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicProfileResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This user does not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/users/{username}/photos": {
+      "get": {
+        "tags": [
+          "Profiles"
+        ],
+        "summary": "Get User Photos",
+        "description": "The photo grid for `username`, newest first (AC-016), or an empty `items` list\nwhen they have not uploaded any (AC-017); 404 when no such user exists.",
+        "operationId": "get_user_photos_users__username__photos_get",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Username"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserPhotosResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This user does not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -1016,6 +1143,61 @@
         "title": "ProfileUpdateRequest",
         "description": "Body of PATCH /me/profile: the new bio to save (AC-013).\n\nA bio longer than BIO_MAX_LENGTH is rejected here, as a standard FastAPI 422\nvalidation error whose message states the length limit, before any handler runs\n(AC-014)."
       },
+      "PublicProfileResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "bio": {
+            "type": "string",
+            "title": "Bio"
+          },
+          "avatarUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatarurl"
+          },
+          "followersCount": {
+            "type": "integer",
+            "title": "Followerscount",
+            "default": 0
+          },
+          "followingCount": {
+            "type": "integer",
+            "title": "Followingcount",
+            "default": 0
+          },
+          "canEditProfile": {
+            "type": "boolean",
+            "title": "Caneditprofile",
+            "default": false
+          },
+          "canDeletePhotos": {
+            "type": "boolean",
+            "title": "Candeletephotos",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "bio"
+        ],
+        "title": "PublicProfileResponse",
+        "description": "What GET /users/{username} returns: the public profile anyone may view (AC-016),\nan empty bio and the default placeholder avatar when neither has ever been set\n(AC-017), and `can_edit_profile`/`can_delete_photos` set True only when the caller\nis signed in as this same user viewing their own profile (AC-018, TC-065, TC-066)."
+      },
       "SignupRequest": {
         "properties": {
           "email": {
@@ -1071,6 +1253,32 @@
         ],
         "title": "SignupResponse",
         "description": "What POST /auth/signup returns: the signed-in session plus the new profile.\n\nNever includes the password: AC-001 requires it is stored only as a hash and never\nreturned."
+      },
+      "UserPhotosResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoResponse"
+            },
+            "type": "array",
+            "title": "Items",
+            "default": []
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor"
+          }
+        },
+        "type": "object",
+        "title": "UserPhotosResponse",
+        "description": "What GET /users/{username}/photos returns: that user's photo grid, newest first\n(AC-016), or an empty `items` list as the empty-state when they have not uploaded\nany photos (AC-017)."
       },
       "ValidationError": {
         "properties": {

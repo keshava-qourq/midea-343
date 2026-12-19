@@ -1,264 +1,64 @@
 // @ts-nocheck -- generated from the approved design under its JS runtime contract; not hand-written TypeScript.
 
 import React from "react";
+import { useSearchParams } from "react-router-dom";
 
 import * as UI from "@/lib/ui";
 import { Icons } from "@/lib/icons";
 import { brand } from "@/lib/brand";
-import { useNavigate } from "@/lib/navigate";
 import { DataForm, DataList } from "@/blocks";
 import { PhotoUpload } from "@/blocks/photo-upload";
 import { api } from "@/api/client";
 
-const { Button, Label, Select, Avatar, Stat, Empty } = UI;
+const { Button, Label, Input, Avatar, Stat } = UI;
 
-const { Plus, Check, X, Trash, Edit, AlertCircle, CheckCircle } = Icons;
+const { X, Trash, Edit, AlertCircle, CheckCircle } = Icons;
 
 // Profile - midea-343. Analytics-dashboard look: hairlines, 1px corners, one accent.
 const hexA = (hex, a) => {
   const n = parseInt(hex.slice(1), 16);
   return "rgba(" + ((n >> 16) & 255) + "," + ((n >> 8) & 255) + "," + (n & 255) + "," + a + ")";
 };
-const tile = (a, b) =>
-  "data:image/svg+xml;charset=utf-8," +
-  encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320"><rect width="320" height="320" fill="' +
-      a +
-      '"/><rect y="196" width="320" height="124" fill="' +
-      b +
-      '"/></svg>',
-  );
-const SHOT = (i) =>
-  tile(hexA(brand.accentColor, 0.06 + i * 0.03), hexA(brand.accentColor, 0.2 + i * 0.07));
 
-const PROFILES = {
-  "tomas.ferreira": {
-    username: "tomas.ferreira",
-    display_name: "Tomas Ferreira",
-    bio: "Tiles, trams and the 7am light in Graca. Lisbon. Shoots a Mamiya 6 and nothing else.",
-    joined: "Joined January 2023",
-    avatar: null,
-    since: "Following since 4 Nov 2026",
-  },
-  "hanne.sorensen": {
-    username: "hanne.sorensen",
-    display_name: "Hanne Sorensen",
-    bio: "Bergen. Weather, boats and the fish market before it opens.",
-    joined: "Joined August 2025",
-    avatar: null,
-  },
-  "marcus.b": {
-    username: "marcus.b",
-    display_name: "Marcus Boateng",
-    bio: "Just joined. Mostly here to look at other people's film scans.",
-    joined: "Joined 11 December 2026",
-    avatar: null,
-  },
-};
-const SELF_START = {
-  username: "priya.r",
-  display_name: "Priya Raghunathan",
-  joined: "Joined March 2024",
-};
 const BIO_MAX_LENGTH = 150;
-const PHOTOS_START = {
-  "priya.r": [
-    {
-      id: "ph-8912",
-      caption: "Contact sheet, roll 37",
-      created_at: "18 Dec 2026",
-      likes: 0,
-      comments: 0,
-      status: "processing",
-    },
-    {
-      id: "ph-8903",
-      caption: "Fog over Lalbagh before the gates open",
-      created_at: "18 Dec 2026",
-      likes: 142,
-      comments: 11,
-      status: "ready",
-    },
-    {
-      id: "ph-8887",
-      caption: "Flower seller on Avenue Road, 5.40am",
-      created_at: "16 Dec 2026",
-      likes: 96,
-      comments: 7,
-      status: "ready",
-    },
-    {
-      id: "ph-8861",
-      caption: "Monsoon bus window, Hosur Road",
-      created_at: "12 Dec 2026",
-      likes: 211,
-      comments: 24,
-      status: "ready",
-    },
-    {
-      id: "ph-8840",
-      caption: "Rooftop cricket, Shivajinagar",
-      created_at: "9 Dec 2026",
-      likes: 64,
-      comments: 3,
-      status: "ready",
-    },
-    {
-      id: "ph-8822",
-      caption: "Last bus out of Majestic",
-      created_at: "4 Dec 2026",
-      likes: 158,
-      comments: 19,
-      status: "ready",
-    },
-  ],
-  "tomas.ferreira": [
-    {
-      id: "ph-8899",
-      caption: "Tram 28 waiting out the rain",
-      created_at: "17 Dec 2026",
-      likes: 320,
-      comments: 28,
-      status: "ready",
-    },
-    {
-      id: "ph-8874",
-      caption: "Azulejo wall, Rua da Bica",
-      created_at: "14 Dec 2026",
-      likes: 188,
-      comments: 9,
-      status: "ready",
-    },
-    {
-      id: "ph-8852",
-      caption: "Ferry to Cacilhas, six minutes late",
-      created_at: "10 Dec 2026",
-      likes: 241,
-      comments: 16,
-      status: "ready",
-    },
-    {
-      id: "ph-8808",
-      caption: "Graca at 7am, the only good hour",
-      created_at: "2 Dec 2026",
-      likes: 402,
-      comments: 34,
-      status: "ready",
-    },
-  ],
-  "hanne.sorensen": [
-    {
-      id: "ph-8891",
-      caption: "Bryggen in sideways rain",
-      created_at: "16 Dec 2026",
-      likes: 77,
-      comments: 4,
-      status: "ready",
-    },
-    {
-      id: "ph-8869",
-      caption: "Fish market, before it opens",
-      created_at: "11 Dec 2026",
-      likes: 54,
-      comments: 2,
-      status: "ready",
-    },
-    {
-      id: "ph-8831",
-      caption: "Floyen funicular, last car down",
-      created_at: "5 Dec 2026",
-      likes: 91,
-      comments: 6,
-      status: "ready",
-    },
-  ],
-  "marcus.b": [],
-};
-const COUNTS_START = {
-  "priya.r": { followers: 1284, following: 302, likes: 9140 },
-  "tomas.ferreira": { followers: 3418, following: 184, likes: 22760 },
-  "hanne.sorensen": { followers: 742, following: 611, likes: 3980 },
-  "marcus.b": { followers: 38, following: 96, likes: 0 },
-};
-const UPLOADS_START = {
-  "priya.r": [
-    { m: "Jul", n: 4 },
-    { m: "Aug", n: 9 },
-    { m: "Sep", n: 6 },
-    { m: "Oct", n: 12 },
-    { m: "Nov", n: 7 },
-    { m: "Dec", n: 6 },
-  ],
-  "tomas.ferreira": [
-    { m: "Jul", n: 8 },
-    { m: "Aug", n: 5 },
-    { m: "Sep", n: 11 },
-    { m: "Oct", n: 9 },
-    { m: "Nov", n: 6 },
-    { m: "Dec", n: 4 },
-  ],
-  "hanne.sorensen": [
-    { m: "Jul", n: 2 },
-    { m: "Aug", n: 3 },
-    { m: "Sep", n: 0 },
-    { m: "Oct", n: 5 },
-    { m: "Nov", n: 4 },
-    { m: "Dec", n: 3 },
-  ],
-  "marcus.b": [
-    { m: "Jul", n: 0 },
-    { m: "Aug", n: 0 },
-    { m: "Sep", n: 0 },
-    { m: "Oct", n: 0 },
-    { m: "Nov", n: 0 },
-    { m: "Dec", n: 0 },
-  ],
-};
-const ORDER = ["priya.r", "tomas.ferreira", "hanne.sorensen", "marcus.b"];
-const fmt = (n) => n.toLocaleString("en-GB");
+const fmt = (n) => (n ?? 0).toLocaleString("en-GB");
 const mb = (b) => (b / 1048576).toFixed(1);
 const CSS = `
 @keyframes miPanel { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 .mi-panel { animation: miPanel 180ms cubic-bezier(0.23,1,0.32,1); }
-.mi-bar { transition: height 300ms cubic-bezier(0.23,1,0.32,1); }
 .mi-f:focus-visible { outline: 2px solid var(--mi-accent); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .mi-panel, .mi-bar { animation: none; transition: none; } }
+@media (prefers-reduced-motion: reduce) { .mi-panel { animation: none; } }
 `;
 
 export default function Screen() {
-  const navigate = useNavigate();
   const FG = brand.primaryColor;
   const MUT = brand.neutralColor;
   const AC = brand.accentColor;
   const line = hexA(FG, 0.12);
 
-  const [who, setWho] = React.useState("priya.r");
-  const [self, setSelf] = React.useState(SELF_START);
-  const [photos, setPhotos] = React.useState(PHOTOS_START);
-  const [counts, setCounts] = React.useState(COUNTS_START);
-  const [uploads, setUploads] = React.useState(UPLOADS_START);
-  const [follows, setFollows] = React.useState({
-    "tomas.ferreira": true,
-    "hanne.sorensen": false,
-    "marcus.b": false,
-  });
-  const [grid, setGrid] = React.useState("ready");
-  const [failed, setFailed] = React.useState({ "hanne.sorensen": true });
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedUsername = searchParams.get("username");
+
+  const [username, setUsername] = React.useState(null);
+  const [profile, setProfile] = React.useState(null);
+  const [profileStatus, setProfileStatus] = React.useState("loading"); // loading | ready | error
+  const [profileError, setProfileError] = React.useState("");
+
+  const [photos, setPhotos] = React.useState([]);
+  const [photosStatus, setPhotosStatus] = React.useState("loading"); // loading | ready | empty | error
+  const [photosError, setPhotosError] = React.useState("");
+
+  const [lookup, setLookup] = React.useState("");
+
   const [editing, setEditing] = React.useState(false);
   const [bio, setBio] = React.useState("");
-  const [avatarUrl, setAvatarUrl] = React.useState(null);
   const [bioError, setBioError] = React.useState("");
   const [avatarDraft, setAvatarDraft] = React.useState(null);
   const [avatarError, setAvatarError] = React.useState("");
   const [saving, setSaving] = React.useState(false);
-  const [pending, setPending] = React.useState(null);
   const [notice, setNotice] = React.useState(null);
-  const [synced, setSynced] = React.useState("4 minutes ago");
-  const timers = React.useRef([]);
+  const [pending, setPending] = React.useState(null);
   const cancelRef = React.useRef(null);
-
-  React.useEffect(() => () => timers.current.forEach(clearTimeout), []);
-  const after = (ms, fn) => timers.current.push(setTimeout(fn, ms));
 
   React.useEffect(() => {
     if (!pending) return;
@@ -270,36 +70,78 @@ export default function Screen() {
     return () => document.removeEventListener("keydown", h);
   }, [pending]);
 
-  const isSelf = who === "priya.r";
-  const prof = isSelf ? { ...self, bio, avatar: avatarUrl } : PROFILES[who];
-  const list = photos[who] || [];
-  const c = counts[who];
-  const months = uploads[who];
-  const maxUp = Math.max(1, ...months.map((x) => x.n));
+  const loadPhotos = React.useCallback((forUsername) => {
+    let cancelled = false;
+    (async () => {
+      setPhotosStatus("loading");
+      setPhotosError("");
+      const { data, error } = await api.GET("/users/{username}/photos", {
+        params: { path: { username: forUsername } },
+      });
+      if (cancelled) return;
+      if (error) {
+        setPhotosStatus("error");
+        setPhotosError(error.message ?? "The photo grid did not load.");
+        return;
+      }
+      const items = data.items ?? [];
+      setPhotos(items);
+      setPhotosStatus(items.length ? "ready" : "empty");
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
-  const switchTo = (u) => {
-    setWho(u);
+  React.useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      setProfileStatus("loading");
+      setProfileError("");
+      let target = requestedUsername;
+      if (!target) {
+        const { data } = await api.GET("/auth/me");
+        if (cancelled) return;
+        target = data?.username ?? null;
+        if (!target) {
+          setProfileStatus("error");
+          setProfileError("Sign in to view your profile.");
+          return;
+        }
+      }
+      if (cancelled) return;
+      setUsername(target);
+      const { data, error } = await api.GET("/users/{username}", {
+        params: { path: { username: target } },
+      });
+      if (cancelled) return;
+      if (error) {
+        setProfileStatus("error");
+        setProfileError(error.message ?? "This user does not exist.");
+        return;
+      }
+      setProfile(data);
+      setBio(data.bio ?? "");
+      setProfileStatus("ready");
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [requestedUsername]);
+
+  React.useEffect(() => {
+    if (!username) return undefined;
+    return loadPhotos(username);
+  }, [username, loadPhotos]);
+
+  const openLookup = (e) => {
+    e.preventDefault();
+    const value = lookup.trim();
+    if (!value) return;
+    setSearchParams({ username: value });
+    setLookup("");
     setEditing(false);
     setNotice(null);
-    setUpErr("");
-    setGrid("loading");
-    after(450, () => setGrid(failed[u] ? "error" : "ready"));
-  };
-  const retry = () => {
-    setFailed((f) => ({ ...f, [who]: false }));
-    setGrid("loading");
-    after(500, () => setGrid("ready"));
-  };
-  const toggleFollow = () => {
-    const now = !follows[who];
-    setFollows({ ...follows, [who]: now });
-    setCounts({ ...counts, [who]: { ...c, followers: c.followers + (now ? 1 : -1) } });
-    setNotice({
-      tone: "success",
-      text: now
-        ? "You follow @" + who + ". Their photos join your home feed, newest first."
-        : "You unfollowed @" + who + ". Their photos leave your home feed.",
-    });
   };
 
   const pickFile = (e) => {
@@ -322,21 +164,8 @@ export default function Screen() {
   };
 
   const handleUploaded = (photo) => {
-    const row = {
-      id: photo.id,
-      caption: photo.caption,
-      created_at: photo.createdAt,
-      likes: photo.likesCount || 0,
-      comments: photo.commentsCount || 0,
-      status: photo.status,
-      photo_url: photo.photoUrl,
-      thumbnail_url: photo.thumbnailUrl,
-    };
-    setPhotos((p) => ({ ...p, "priya.r": [row, ...p["priya.r"]] }));
-    setUploads((u) => ({
-      ...u,
-      "priya.r": u["priya.r"].map((m, i) => (i === 5 ? { ...m, n: m.n + 1 } : m)),
-    }));
+    setPhotos((p) => [photo, ...p]);
+    setPhotosStatus("ready");
     setNotice({
       tone: "success",
       text: "Posted to your grid. The thumbnail is rendered and location data was removed before storing.",
@@ -344,13 +173,14 @@ export default function Screen() {
   };
 
   const confirmDelete = () => {
-    setPhotos((p) => ({ ...p, "priya.r": p["priya.r"].filter((x) => x.id !== pending.id) }));
+    setPhotos((p) => {
+      const next = p.filter((x) => x.id !== pending.id);
+      setPhotosStatus(next.length ? "ready" : "empty");
+      return next;
+    });
     setNotice({
       tone: "success",
-      text:
-        "Deleted " +
-        pending.caption +
-        ". Its thumbnail, likes and comments are gone from every grid and feed.",
+      text: 'Removed "' + pending.title + '" from your grid.',
     });
     setPending(null);
   };
@@ -372,8 +202,9 @@ export default function Screen() {
     setBioError("");
     setAvatarError("");
     setSaving(true);
-    setSelf({ ...self, display_name: (values.display_name || self.display_name).trim() });
+    const hadAvatarDraft = !!avatarDraft;
 
+    let latestAvatarUrl = profile?.avatarUrl ?? null;
     if (avatarDraft) {
       const { data, error: avatarErr } = await api.POST("/me/avatar", {
         body: { file: avatarDraft },
@@ -388,8 +219,7 @@ export default function Screen() {
         setAvatarError(avatarErr.message ?? "That avatar could not be saved.");
         return;
       }
-      setAvatarUrl(data.avatar_url ?? null);
-      setBio(data.bio ?? "");
+      latestAvatarUrl = data.avatarUrl ?? null;
       setAvatarDraft(null);
     }
 
@@ -401,27 +231,29 @@ export default function Screen() {
       setBioError(bioErr.message ?? "Your bio is too long. Shorten it and try again.");
       return;
     }
-    setBio(data.bio ?? newBio);
-    setAvatarUrl((data.avatar_url ?? undefined) !== undefined ? data.avatar_url : avatarUrl);
+    const nextBio = data.bio ?? newBio;
+    const nextAvatarUrl = data.avatarUrl !== undefined ? data.avatarUrl : latestAvatarUrl;
+    setProfile((p) => (p ? { ...p, bio: nextBio, avatarUrl: nextAvatarUrl } : p));
+    setBio(nextBio);
     setEditing(false);
     setNotice({
       tone: "success",
-      text: avatarDraft
+      text: hadAvatarDraft
         ? "Profile saved. Your new avatar is stored and live on your profile."
         : "Profile saved. Your bio is live on your profile.",
     });
   };
 
-  const items = list.map((p, i) => ({
+  const items = photos.map((p) => ({
     id: p.id,
     title: p.caption,
     subtitle:
       p.status === "processing"
         ? "Thumbnail still rendering"
-        : fmt(p.likes) + " likes, " + p.comments + " comments",
-    meta: p.created_at,
+        : fmt(p.likesCount) + " likes, " + (p.commentsCount ?? 0) + " comments",
+    meta: p.createdAt,
     badge: p.status === "processing" ? "Processing" : undefined,
-    image: p.thumbnail_url || p.photo_url || SHOT(i % 5),
+    image: p.thumbnailUrl || p.photoUrl,
   }));
 
   const cardStyle = {
@@ -432,7 +264,7 @@ export default function Screen() {
   };
   const label12 = "text-[12px]";
 
-  return (
+  const root = (children) => (
     <div
       className="mi-root mx-auto max-w-[1280px] p-4"
       style={{
@@ -443,44 +275,75 @@ export default function Screen() {
       }}
     >
       <style>{CSS}</style>
+      {children}
+    </div>
+  );
 
+  if (profileStatus === "loading") {
+    return root(
+      <p role="status" className="text-[14px]" style={{ color: MUT }}>
+        Loading profile...
+      </p>,
+    );
+  }
+
+  if (profileStatus === "error") {
+    return root(
+      <p role="alert" className="flex items-center gap-2 text-[14px]">
+        <AlertCircle size={16} aria-hidden="true" />
+        {profileError}
+      </p>,
+    );
+  }
+
+  const isSelf = !!profile.canEditProfile;
+  const canDelete = !!profile.canDeletePhotos;
+  const displayLabel = isSelf ? "you" : profile.username;
+
+  return root(
+    <>
       <header
         className="flex flex-wrap items-end justify-between gap-4 border-b pb-4"
         style={{ borderColor: line }}
       >
         <div className="flex items-center gap-3">
           <span data-testid="profile-avatar">
-            <Avatar name={prof.display_name} src={prof.avatar || undefined} className="h-16 w-16" />
+            <Avatar
+              name={profile.username}
+              src={profile.avatarUrl || undefined}
+              className="h-16 w-16"
+            />
           </span>
           <div>
             <h1
               className="text-[20px] font-semibold leading-tight"
               style={{ fontFamily: brand.fontHeading }}
             >
-              {prof.display_name}
+              @{profile.username}
             </h1>
             <p className="text-[14px]" style={{ color: MUT }}>
-              @{prof.username}, {prof.joined.toLowerCase()}
-              {isSelf ? ", this is you" : ""}
+              {isSelf ? "This is you" : "Public profile"}
             </p>
           </div>
         </div>
         <div className="flex flex-wrap items-end gap-3">
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="profile-switch" className={label12} style={{ color: MUT }}>
-              Open a profile
-            </Label>
-            <Select
-              id="profile-switch"
-              className="mi-f w-56"
-              value={who}
-              onChange={(e) => switchTo(e.target.value)}
-              options={ORDER.map((u) => ({
-                value: u,
-                label: u === "priya.r" ? "Your profile, @priya.r" : "@" + u,
-              }))}
-            />
-          </div>
+          <form className="flex items-end gap-2" onSubmit={openLookup}>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="profile-lookup" className={label12} style={{ color: MUT }}>
+                Open a profile
+              </Label>
+              <Input
+                id="profile-lookup"
+                className="mi-f w-48"
+                placeholder="username"
+                value={lookup}
+                onChange={(e) => setLookup(e.target.value)}
+              />
+            </div>
+            <Button type="submit" variant="secondary" className="mi-f min-h-[44px]">
+              View
+            </Button>
+          </form>
           {isSelf ? (
             <Button
               className="mi-f min-h-[44px]"
@@ -493,28 +356,7 @@ export default function Screen() {
             >
               <Edit size={16} aria-hidden="true" /> {editing ? "Close editor" : "Edit profile"}
             </Button>
-          ) : (
-            <Button
-              className="mi-f min-h-[44px]"
-              aria-pressed={!!follows[who]}
-              onClick={toggleFollow}
-              style={
-                follows[who]
-                  ? { backgroundColor: "transparent", color: FG, border: "1px solid " + line }
-                  : { backgroundColor: AC, color: "#ffffff", border: "1px solid " + AC }
-              }
-            >
-              {follows[who] ? (
-                <>
-                  <Check size={16} aria-hidden="true" /> Following
-                </>
-              ) : (
-                <>
-                  <Plus size={16} aria-hidden="true" /> Follow
-                </>
-              )}
-            </Button>
-          )}
+          ) : null}
         </div>
       </header>
 
@@ -540,55 +382,25 @@ export default function Screen() {
       ) : null}
 
       <section className="mt-4 border p-4" style={cardStyle} aria-labelledby="about-h">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="max-w-[62ch]">
-            <h2 id="about-h" className="text-[16px] font-semibold">
-              About {isSelf ? "you" : prof.display_name.split(" ")[0]}
-            </h2>
-            <p className="mt-2 text-[14px] leading-[1.5]">{prof.bio || "No bio yet."}</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className={label12} style={{ color: MUT }}>
-              Counts synced {synced}
-            </span>
-            <Button
-              className="mi-f min-h-[44px]"
-              variant="ghost"
-              size="sm"
-              onClick={() => setSynced("just now")}
-            >
-              Refresh counts
-            </Button>
-          </div>
+        <div className="max-w-[62ch]">
+          <h2 id="about-h" className="text-[16px] font-semibold">
+            About {displayLabel}
+          </h2>
+          <p className="mt-2 text-[14px] leading-[1.5]">{profile.bio || "No bio yet."}</p>
         </div>
         <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Stat
             className="tabular-nums"
             label="Photos"
-            value={fmt(list.length)}
+            value={fmt(photos.length)}
             hint={
-              list.some((p) => p.status === "processing") ? "1 still processing" : "newest first"
+              photos.some((p) => p.status === "processing")
+                ? "some still processing"
+                : "newest first"
             }
           />
-          <Stat
-            className="tabular-nums"
-            label="Followers"
-            value={fmt(c.followers)}
-            hint={
-              isSelf
-                ? "+18 this week"
-                : follows[who]
-                  ? "you are one of them"
-                  : "you are not following"
-            }
-          />
-          <Stat className="tabular-nums" label="Following" value={fmt(c.following)} />
-          <Stat
-            className="tabular-nums"
-            label="Likes received"
-            value={fmt(c.likes)}
-            hint="all time"
-          />
+          <Stat className="tabular-nums" label="Followers" value={fmt(profile.followersCount)} />
+          <Stat className="tabular-nums" label="Following" value={fmt(profile.followingCount)} />
         </div>
       </section>
 
@@ -599,25 +411,26 @@ export default function Screen() {
               Photo grid
             </h2>
             <p className={label12} style={{ color: MUT }}>
-              {isSelf
-                ? "Newest first. Delete removes the photo everywhere."
-                : "Newest first. Only @" + who + " can delete these."}
+              Newest first.
             </p>
           </div>
           <div className="mt-3">
-            {grid === "error" ? (
+            {photosStatus === "error" ? (
               <div
                 className="flex flex-col items-start gap-3 border p-4"
                 style={{ borderColor: hexA(FG, 0.2), borderRadius: 1 }}
               >
                 <p className="flex items-center gap-2 text-[14px] font-medium">
-                  <AlertCircle size={16} aria-hidden="true" /> The photo store did not answer
+                  <AlertCircle size={16} aria-hidden="true" /> The photo grid did not load
                 </p>
                 <p className="text-[14px]" style={{ color: MUT }}>
-                  We reached the profile but not the thumbnails in S3. The counts above are from the
-                  last sync.
+                  {photosError}
                 </p>
-                <Button className="mi-f min-h-[44px]" variant="secondary" onClick={retry}>
+                <Button
+                  className="mi-f min-h-[44px]"
+                  variant="secondary"
+                  onClick={() => loadPhotos(username)}
+                >
                   Load the grid again
                 </Button>
               </div>
@@ -626,89 +439,87 @@ export default function Screen() {
                 items={items}
                 layout="cards"
                 searchable
-                state={grid === "loading" ? "loading" : items.length ? "ready" : "empty"}
+                state={photosStatus === "loading" ? "loading" : items.length ? "ready" : "empty"}
                 emptyText={
                   isSelf
                     ? "Your grid is empty. Share a JPG or PNG to start it."
-                    : prof.display_name.split(" ")[0] + " has not posted a photo yet."
+                    : "@" + profile.username + " has not posted a photo yet."
                 }
-                actions={isSelf ? [{ key: "delete", label: "Delete" }] : undefined}
+                actions={canDelete ? [{ key: "delete", label: "Delete" }] : undefined}
                 onAction={(key, item) => {
                   if (key === "delete") setPending(item);
                 }}
-                onItemClick={() => navigate("photo-detail")}
               />
             )}
           </div>
         </section>
 
-        <div className="space-y-4">
-          {isSelf && editing ? (
-            <section className="mi-panel border p-4" style={cardStyle} aria-labelledby="edit-h">
-              <h2 id="edit-h" className="text-[16px] font-semibold">
-                Edit your profile
-              </h2>
-              <div className="mt-3 flex flex-col gap-1">
-                <Label htmlFor="avatar-file" className={label12}>
-                  Avatar image
-                </Label>
-                <p className={label12} style={{ color: MUT }}>
-                  JPG or PNG, up to 5 MB. Stored in S3.
-                </p>
-                <input
-                  id="avatar-file"
-                  type="file"
-                  accept="image/jpeg,image/png"
-                  onChange={pickFile}
-                  className="mi-f mt-1 w-full border p-2 text-[14px]"
-                  style={{ borderColor: line, borderRadius: 1 }}
-                />
-                {avatarDraft ? (
-                  <p className="mt-1 flex items-center gap-2 text-[12px]" style={{ color: AC }}>
-                    <Check size={14} aria-hidden="true" />
-                    {avatarDraft.name} ready to save
+        {isSelf ? (
+          <div className="space-y-4">
+            {editing ? (
+              <section className="mi-panel border p-4" style={cardStyle} aria-labelledby="edit-h">
+                <h2 id="edit-h" className="text-[16px] font-semibold">
+                  Edit your profile
+                </h2>
+                <div className="mt-3 flex flex-col gap-1">
+                  <Label htmlFor="avatar-file" className={label12}>
+                    Avatar image
+                  </Label>
+                  <p className={label12} style={{ color: MUT }}>
+                    JPG or PNG, up to 5 MB. Stored in S3.
                   </p>
-                ) : null}
-                {avatarError ? (
+                  <input
+                    id="avatar-file"
+                    type="file"
+                    accept="image/jpeg,image/png"
+                    onChange={pickFile}
+                    className="mi-f mt-1 w-full border p-2 text-[14px]"
+                    style={{ borderColor: line, borderRadius: 1 }}
+                  />
+                  {avatarDraft ? (
+                    <p className="mt-1 flex items-center gap-2 text-[12px]" style={{ color: AC }}>
+                      <CheckCircle size={14} aria-hidden="true" />
+                      {avatarDraft.name} ready to save
+                    </p>
+                  ) : null}
+                  {avatarError ? (
+                    <p
+                      role="alert"
+                      className="mt-1 flex items-start gap-2 text-[12px]"
+                      style={{ color: FG }}
+                    >
+                      <AlertCircle size={14} aria-hidden="true" />
+                      {avatarError}
+                    </p>
+                  ) : null}
+                </div>
+                {bioError ? (
                   <p
                     role="alert"
-                    className="mt-1 flex items-start gap-2 text-[12px]"
-                    style={{ color: FG }}
+                    className="mt-3 flex items-start gap-2 border p-2 text-[14px]"
+                    style={{ borderColor: hexA(FG, 0.3), borderRadius: 1 }}
                   >
-                    <AlertCircle size={14} aria-hidden="true" />
-                    {avatarError}
+                    <AlertCircle size={16} aria-hidden="true" />
+                    {bioError}
                   </p>
                 ) : null}
-              </div>
-              {bioError ? (
-                <p
-                  role="alert"
-                  className="mt-3 flex items-start gap-2 border p-2 text-[14px]"
-                  style={{ borderColor: hexA(FG, 0.3), borderRadius: 1 }}
-                >
-                  <AlertCircle size={16} aria-hidden="true" />
-                  {bioError}
-                </p>
-              ) : null}
-              <div className="mt-3">
-                <DataForm
-                  fields={[
-                    { key: "display_name", label: "Display name", required: true },
-                    {
-                      key: "bio",
-                      label: "Bio, " + BIO_MAX_LENGTH + " characters or fewer",
-                      type: "textarea",
-                    },
-                  ]}
-                  defaultValues={{ display_name: self.display_name, bio }}
-                  submitLabel={saving ? "Saving profile" : "Save profile"}
-                  onSubmit={saveProfile}
-                />
-              </div>
-            </section>
-          ) : null}
+                <div className="mt-3">
+                  <DataForm
+                    fields={[
+                      {
+                        key: "bio",
+                        label: "Bio, " + BIO_MAX_LENGTH + " characters or fewer",
+                        type: "textarea",
+                      },
+                    ]}
+                    defaultValues={{ bio }}
+                    submitLabel={saving ? "Saving profile" : "Save profile"}
+                    onSubmit={saveProfile}
+                  />
+                </div>
+              </section>
+            ) : null}
 
-          {isSelf ? (
             <section className="border p-4" style={cardStyle} aria-labelledby="up-h">
               <h2 id="up-h" className="text-[16px] font-semibold">
                 Share a photo
@@ -720,96 +531,8 @@ export default function Screen() {
                 <PhotoUpload onUploaded={handleUploaded} />
               </div>
             </section>
-          ) : (
-            <section className="border p-4" style={cardStyle} aria-labelledby="conn-h">
-              <h2 id="conn-h" className="text-[16px] font-semibold">
-                Your connection
-              </h2>
-              <p className="mt-2 text-[14px] leading-[1.5]" style={{ color: MUT }}>
-                {follows[who]
-                  ? (PROFILES[who].since || "You follow this account") +
-                    ". Their photos show in your home feed, newest first."
-                  : "You do not follow @" +
-                    who +
-                    " yet. Following adds their photos to your home feed."}
-              </p>
-              <div className="mt-3 flex flex-col gap-2">
-                <Button
-                  className="mi-f min-h-[44px] w-full"
-                  aria-pressed={!!follows[who]}
-                  onClick={toggleFollow}
-                  style={
-                    follows[who]
-                      ? {
-                          backgroundColor: "transparent",
-                          color: FG,
-                          border: "1px solid " + line,
-                          borderRadius: 1,
-                        }
-                      : { backgroundColor: AC, color: "#ffffff", borderRadius: 1 }
-                  }
-                >
-                  {follows[who] ? "Unfollow @" + who : "Follow @" + who}
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="mi-f min-h-[44px] w-full"
-                  onClick={() => navigate("home")}
-                >
-                  Open home feed
-                </Button>
-              </div>
-            </section>
-          )}
-
-          <section className="border p-4" style={cardStyle} aria-labelledby="chart-h">
-            <h2 id="chart-h" className="text-[16px] font-semibold">
-              Uploads, last 6 months
-            </h2>
-            {months.every((m) => m.n === 0) ? (
-              <div className="mt-2">
-                <Empty
-                  title="No uploads yet"
-                  description={
-                    isSelf
-                      ? "Share your first photo and this chart starts filling."
-                      : prof.display_name.split(" ")[0] + " has not posted in the last six months."
-                  }
-                />
-              </div>
-            ) : (
-              <figure className="mt-3">
-                <ul className="flex items-end gap-2" style={{ height: 112 }}>
-                  {months.map((m) => (
-                    <li key={m.m} className="flex flex-1 flex-col items-center justify-end gap-1">
-                      <span className="text-[12px] tabular-nums" style={{ color: MUT }}>
-                        {m.n}
-                      </span>
-                      <div
-                        className="mi-bar w-full"
-                        aria-hidden="true"
-                        style={{
-                          height: Math.max(2, (m.n / maxUp) * 72) + "px",
-                          backgroundColor: m.m === "Dec" ? AC : hexA(AC, 0.28),
-                          borderTop: m.n === 0 ? "1px solid " + line : "none",
-                        }}
-                      />
-                      <span className="text-[12px]" style={{ color: MUT }}>
-                        {m.m}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <figcaption
-                  className="mt-2 border-t pt-2 text-[12px]"
-                  style={{ borderColor: line, color: MUT }}
-                >
-                  Photos posted per month. December is this month to date.
-                </figcaption>
-              </figure>
-            )}
-          </section>
-        </div>
+          </div>
+        ) : null}
       </div>
 
       {pending ? (
@@ -833,8 +556,7 @@ export default function Screen() {
               Delete this photo?
             </h2>
             <p className="mt-2 text-[14px] leading-[1.5]" style={{ color: MUT }}>
-              "{pending.title}", posted {pending.meta}. The photo, its thumbnail, {pending.subtitle}{" "}
-              go with it, and it leaves your grid, every feed and explore. This cannot be undone.
+              "{pending.title}" leaves your grid. This cannot be undone.
             </p>
             <div className="mt-4 flex justify-end gap-2">
               <Button
@@ -856,6 +578,6 @@ export default function Screen() {
           </div>
         </div>
       ) : null}
-    </div>
+    </>,
   );
 }

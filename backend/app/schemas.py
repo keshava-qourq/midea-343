@@ -170,6 +170,22 @@ class PhotoUploadResponse(ApiModel):
     created_at: str
 
 
+class PublicProfileResponse(ApiModel):
+    """What GET /users/{username} returns: the public profile anyone may view (AC-016),
+    an empty bio and the default placeholder avatar when neither has ever been set
+    (AC-017), and `can_edit_profile`/`can_delete_photos` set True only when the caller
+    is signed in as this same user viewing their own profile (AC-018, TC-065, TC-066)."""
+
+    id: str
+    username: str
+    bio: str
+    avatar_url: str | None = None
+    followers_count: int = 0
+    following_count: int = 0
+    can_edit_profile: bool = False
+    can_delete_photos: bool = False
+
+
 class PhotoResponse(ApiModel):
     """What GET /photos/{id} returns: the full-size photo with its caption, likes and
     comments (AC-019), its processing status (AC-022), and a thumbnail once processing
@@ -185,3 +201,12 @@ class PhotoResponse(ApiModel):
     likes_count: int = 0
     comments_count: int = 0
     created_at: str
+
+
+class UserPhotosResponse(ApiModel):
+    """What GET /users/{username}/photos returns: that user's photo grid, newest first
+    (AC-016), or an empty `items` list as the empty-state when they have not uploaded
+    any photos (AC-017)."""
+
+    items: list[PhotoResponse] = []
+    next_cursor: str | None = None

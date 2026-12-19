@@ -5,20 +5,29 @@ comes from docker-compose.yml through .env.example, so the health check reports
 what the running deployment can actually reach.
 """
 
+import base64
 import os
 import tempfile
 import threading
 import time
+from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 
 from PIL import Image
 from sendgrid import SendGridAPIClient
 from sendgrid.helpers.mail import Mail
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DbSession
 
-from app.errors import INVALID_AVATAR_FILE, INVALID_PHOTO_FILE, ApiError, ApiException
-from app.models import Photo, User
+from app.errors import (
+    INVALID_AVATAR_FILE,
+    INVALID_PHOTO_FILE,
+    USER_NOT_FOUND,
+    ApiError,
+    ApiException,
+)
+from app.models import Follow, Photo, User
 
 SERVICES = {
     "redis-queue": "REDIS_URL",
@@ -190,6 +199,79 @@ def schedule_photo_processing(db: DbSession, photo_id: str) -> None:
     """Start process_photo in the background, so POST /photos returns right away
     (NFR-008) and the caller polls GET /photos/{id} for completion (AC-022)."""
     threading.Thread(target=process_photo, args=(db, photo_id), daemon=True).start()
+
+
+USER_PHOTOS_PAGE_SIZE = 20
+"""How many photos GET /users/{username}/photos returns per page, newest first
+(AC-016)."""
+
+
+def get_user_by_username_or_404(db: DbSession, username: str) -> User:
+    """The user named `username`, or raises USER_NOT_FOUND (AC-016, TC-061) when no
+    such user exists."""
+    user = db.scalar(select(User).where(User.username == username))
+    if user is None:
+        raise ApiException(USER_NOT_FOUND)
+    return user
+
+
+def followers_count(db: DbSession, user_id: str) -> int:
+    """How many users follow `user_id` (AC-016)."""
+    return (
+        db.scalar(select(func.count()).select_from(Follow).where(Follow.followee_id == user_id))
+        or 0
+    )
+
+
+def following_count(db: DbSession, user_id: str) -> int:
+    """How many users `user_id` follows (AC-016)."""
+    return (
+        db.scalar(select(func.count()).select_from(Follow).where(Follow.follower_id == user_id))
+        or 0
+    )
+
+
+def encode_photo_cursor(photo: Photo) -> str:
+    """An opaque cursor naming `photo`'s position in the newest-first order, so the next
+    page of GET /users/{username}/photos can resume right after it."""
+    raw = f"{photo.created_at.isoformat()}|{photo.id}"
+    return base64.urlsafe_b64encode(raw.encode()).decode()
+
+
+def decode_photo_cursor(cursor: str) -> tuple[datetime, str] | None:
+    """The `(created_at, id)` a cursor names, or None when it cannot be read -- treated
+    as "start from the top" rather than an error, since a stale or malformed cursor
+    should never strand a caller."""
+    try:
+        raw = base64.urlsafe_b64decode(cursor.encode()).decode()
+        created_at_raw, photo_id = raw.split("|", 1)
+        return datetime.fromisoformat(created_at_raw), photo_id
+    except Exception:
+        return None
+
+
+def user_photos_page(
+    db: DbSession, owner_id: str, cursor: str | None
+) -> tuple[list[Photo], str | None]:
+    """Up to USER_PHOTOS_PAGE_SIZE of `owner_id`'s photos, newest first (AC-016), or an
+    empty list when they have not uploaded any (AC-017); the next page's cursor, or None
+    when there is not one."""
+    query = select(Photo).where(Photo.owner_id == owner_id)
+    position = decode_photo_cursor(cursor) if cursor else None
+    if position is not None:
+        created_at, photo_id = position
+        query = query.where(
+            (Photo.created_at < created_at)
+            | ((Photo.created_at == created_at) & (Photo.id < photo_id))
+        )
+    query = query.order_by(Photo.created_at.desc(), Photo.id.desc()).limit(
+        USER_PHOTOS_PAGE_SIZE + 1
+    )
+    rows = list(db.scalars(query))
+    has_more = len(rows) > USER_PHOTOS_PAGE_SIZE
+    page = rows[:USER_PHOTOS_PAGE_SIZE]
+    next_cursor = encode_photo_cursor(page[-1]) if has_more and page else None
+    return page, next_cursor
 
 
 def configured_services() -> dict[str, bool]:

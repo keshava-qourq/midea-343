@@ -1,0 +1,130 @@
+"""GET /users/{username} and GET /users/{username}/photos.
+
+Public profile: avatar, bio, follower/following counts, and -- only for the signed-in
+owner looking at their own profile -- edit-profile and delete-photo permission flags
+(AC-016, AC-018). Paginated photo grid for a user, newest first, with an empty-state
+when they have not uploaded any photos (AC-016, AC-017). Both are public: an anonymous
+caller may view them, so the session token on the request, if any, is only used to
+decide the own-profile flags, never to refuse the request.
+"""
+
+from datetime import UTC, datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Depends
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.orm import Session as DbSession
+
+from app.auth import SESSION_LIFETIME, find_session_by_token
+from app.database import get_db
+from app.errors import USER_NOT_FOUND
+from app.models import User
+from app.schemas import ErrorResponse, PhotoResponse, PublicProfileResponse, UserPhotosResponse
+from app.services import (
+    avatar_url,
+    followers_count,
+    following_count,
+    get_user_by_username_or_404,
+    user_photos_page,
+)
+
+router = APIRouter(tags=["Profiles"])
+
+_optional_bearer = HTTPBearer(auto_error=False)
+
+
+def optional_current_user(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_optional_bearer)],
+    db: Annotated[DbSession, Depends(get_db)],
+) -> User | None:
+    """The signed-in caller, or None for an anonymous one or an expired/unknown token.
+
+    Unlike app.auth.current_user, a missing or invalid token is never refused here:
+    GET /users/{username} and GET /users/{username}/photos are public (AC-016), and only
+    need to know who is asking in order to set the own-profile flags (AC-018).
+    """
+    if credentials is None:
+        return None
+    row = find_session_by_token(db, credentials.credentials)
+    if row is None:
+        return None
+    last_seen = row.last_seen_at
+    if last_seen.tzinfo is None:
+        last_seen = last_seen.replace(tzinfo=UTC)
+    if datetime.now(UTC) - last_seen > SESSION_LIFETIME:
+        return None
+    user = db.get(User, row.user_id)
+    if user is None or user.banned:
+        return None
+    return user
+
+
+@router.get(
+    "/users/{username}",
+    response_model=PublicProfileResponse,
+    responses={
+        USER_NOT_FOUND.status: {
+            "model": ErrorResponse,
+            "description": USER_NOT_FOUND.message,
+        },
+    },
+)
+def get_public_profile(
+    username: str,
+    viewer: Annotated[User | None, Depends(optional_current_user)],
+    db: Annotated[DbSession, Depends(get_db)],
+) -> PublicProfileResponse:
+    """The public profile named `username`: avatar, bio and follower/following counts
+    (AC-016), an empty bio and the default placeholder avatar when neither has ever
+    been set (AC-017), 404 when no such user exists (TC-061), and
+    `can_edit_profile`/`can_delete_photos` set True only when `viewer` is this same
+    user viewing their own profile (AC-018, TC-065, TC-066)."""
+    target = get_user_by_username_or_404(db, username)
+    is_owner = viewer is not None and viewer.id == target.id
+    return PublicProfileResponse(
+        id=target.id,
+        username=target.username or target.email,
+        bio=target.bio or "",
+        avatar_url=avatar_url(target),
+        followers_count=followers_count(db, target.id),
+        following_count=following_count(db, target.id),
+        can_edit_profile=is_owner,
+        can_delete_photos=is_owner,
+    )
+
+
+@router.get(
+    "/users/{username}/photos",
+    response_model=UserPhotosResponse,
+    responses={
+        USER_NOT_FOUND.status: {
+            "model": ErrorResponse,
+            "description": USER_NOT_FOUND.message,
+        },
+    },
+)
+def get_user_photos(
+    username: str,
+    db: Annotated[DbSession, Depends(get_db)],
+    cursor: str | None = None,
+) -> UserPhotosResponse:
+    """The photo grid for `username`, newest first (AC-016), or an empty `items` list
+    when they have not uploaded any (AC-017); 404 when no such user exists."""
+    target = get_user_by_username_or_404(db, username)
+    owner_name = target.username or target.email
+    photos, next_cursor = user_photos_page(db, target.id, cursor)
+    items = [
+        PhotoResponse(
+            id=photo.id,
+            owner_username=owner_name,
+            caption=photo.caption,
+            status=photo.status,
+            photo_url=f"/photos/{photo.id}/image",
+            thumbnail_url=f"/photos/{photo.id}/thumbnail" if photo.thumbnail_key else None,
+            likes_count=0,
+            comments_count=0,
+            created_at=photo.created_at.isoformat(),
+        )
+        for photo in photos
+    ]
+    return UserPhotosResponse(items=items, next_cursor=next_cursor)

@@ -78,6 +78,14 @@ PHOTO_NOT_FOUND = ApiError(
 """Returned by GET /photos/{id} when the photo was removed or its owner has been
 banned."""
 
+USER_NOT_FOUND = ApiError(
+    code="USER_NOT_FOUND",
+    status=404,
+    message="This user does not exist.",
+)
+"""Returned by GET /users/{username} and GET /users/{username}/photos when no user has
+this username (AC-016, TC-061)."""
+
 INVALID_AVATAR_FILE = ApiError(
     code="INVALID_AVATAR_FILE",
     status=400,

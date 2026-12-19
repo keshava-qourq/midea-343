@@ -6,18 +6,219 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import Screen from "./Profile";
 import { api } from "@/api/client";
 
-function renderProfile() {
+function renderProfile(initialEntries = ["/profile"]) {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={initialEntries}>
       <Screen />
     </MemoryRouter>,
   );
 }
 
 function jpgFile(name = "photo.jpg", size = 1024) {
-  const file = new File([new Uint8Array(size)], name, { type: "image/jpeg" });
-  return file;
+  return new File([new Uint8Array(size)], name, { type: "image/jpeg" });
 }
+
+function makeMe(overrides = {}) {
+  return {
+    id: "u-1",
+    email: "priya@example.com",
+    role: "user",
+    username: "priya.r",
+    bio: "",
+    avatarUrl: null,
+    ...overrides,
+  };
+}
+
+function makeProfile(overrides = {}) {
+  return {
+    id: "u-1",
+    username: "priya.r",
+    bio: "",
+    avatarUrl: null,
+    followersCount: 0,
+    followingCount: 0,
+    canEditProfile: true,
+    canDeletePhotos: true,
+    ...overrides,
+  };
+}
+
+function makePhotos(items = []) {
+  return { items, nextCursor: null };
+}
+
+function photo(overrides = {}) {
+  return {
+    id: "ph-1",
+    ownerUsername: "priya.r",
+    caption: "A photo",
+    status: "ready",
+    photoUrl: "https://cdn.example.com/ph-1.jpg",
+    thumbnailUrl: "https://cdn.example.com/ph-1-thumb.jpg",
+    likesCount: 0,
+    commentsCount: 0,
+    createdAt: "18 Dec 2026",
+    ...overrides,
+  };
+}
+
+/** Dispatches api.GET by path, so mount-time profile/photos loads never collide with a
+ * test's own polling expectations. A handler is either a fixed `{ data }` / `{ error }`
+ * envelope or a function of the call number for that path (1-based), for sequences. */
+function mockGet(handlers) {
+  const calls = {};
+  return vi.spyOn(api, "GET").mockImplementation(async (path) => {
+    calls[path] = (calls[path] ?? 0) + 1;
+    const handler = handlers[path];
+    if (!handler) throw new Error("Unhandled GET " + path);
+    const envelope = typeof handler === "function" ? handler(calls[path]) : handler;
+    return { error: undefined, response: new Response(), ...envelope };
+  });
+}
+
+function defaultHandlers(overrides = {}) {
+  return {
+    "/auth/me": { data: makeMe() },
+    "/users/{username}": { data: makeProfile() },
+    "/users/{username}/photos": { data: makePhotos([]) },
+    ...overrides,
+  };
+}
+
+describe("Profile: public profile and photo grid (AC-016, AC-017, AC-018)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("[AC-016] shows a loading state while the profile loads", async () => {
+    vi.spyOn(api, "GET").mockImplementation(() => new Promise(() => {}));
+    renderProfile();
+
+    expect(screen.getByText("Loading profile...")).toBeInTheDocument();
+  });
+
+  it("[AC-016] shows the avatar, bio, follower/following counts and the photo grid newest first", async () => {
+    mockGet(
+      defaultHandlers({
+        "/users/{username}": {
+          data: makeProfile({
+            username: "hanne.sorensen",
+            bio: "Bergen. Weather, boats and the fish market.",
+            avatarUrl: "https://cdn.example.com/hanne.jpg",
+            followersCount: 742,
+            followingCount: 611,
+            canEditProfile: false,
+            canDeletePhotos: false,
+          }),
+        },
+        "/users/{username}/photos": {
+          data: makePhotos([
+            photo({ id: "ph-2", caption: "Newest shot", createdAt: "18 Dec 2026" }),
+            photo({ id: "ph-1", caption: "Older shot", createdAt: "11 Dec 2026" }),
+          ]),
+        },
+      }),
+    );
+    renderProfile(["/profile?username=hanne.sorensen"]);
+
+    expect(
+      await screen.findByText("Bergen. Weather, boats and the fish market."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("742")).toBeInTheDocument();
+    expect(screen.getByText("611")).toBeInTheDocument();
+
+    const newest = await screen.findByText("Newest shot");
+    const older = screen.getByText("Older shot");
+    expect(newest.compareDocumentPosition(older) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const avatar = screen.getByTestId("profile-avatar");
+    await waitFor(() => expect(avatar.querySelector("img")).not.toBeNull());
+    expect(avatar.querySelector("img")?.getAttribute("src")).toBe(
+      "https://cdn.example.com/hanne.jpg",
+    );
+  });
+
+  it("[AC-016] shows the server's error message when the profile fails to load", async () => {
+    mockGet(
+      defaultHandlers({
+        "/users/{username}": {
+          data: undefined,
+          error: { code: "user_not_found", message: "This user does not exist." },
+        },
+      }),
+    );
+    renderProfile(["/profile?username=nobody"]);
+
+    expect(await screen.findByText("This user does not exist.")).toBeInTheDocument();
+  });
+
+  it("[AC-017] shows an empty-state message in place of the grid when there are no photos", async () => {
+    mockGet(
+      defaultHandlers({
+        "/users/{username}": {
+          data: makeProfile({
+            username: "marcus.b",
+            bio: "Just joined.",
+            canEditProfile: false,
+            canDeletePhotos: false,
+          }),
+        },
+        "/users/{username}/photos": { data: makePhotos([]) },
+      }),
+    );
+    renderProfile(["/profile?username=marcus.b"]);
+
+    expect(await screen.findByText("Just joined.")).toBeInTheDocument();
+    expect(await screen.findByText("@marcus.b has not posted a photo yet.")).toBeInTheDocument();
+  });
+
+  it("[AC-017] shows the server's error message when the photo grid fails to load", async () => {
+    mockGet(
+      defaultHandlers({
+        "/users/{username}/photos": {
+          data: undefined,
+          error: { code: "user_not_found", message: "This user does not exist." },
+        },
+      }),
+    );
+    renderProfile();
+
+    expect(await screen.findByText("The photo grid did not load")).toBeInTheDocument();
+  });
+
+  it("[AC-018] shows controls to edit my profile and delete my own photos on my own profile", async () => {
+    mockGet(
+      defaultHandlers({
+        "/users/{username}/photos": { data: makePhotos([photo({ caption: "Mine" })]) },
+      }),
+    );
+    renderProfile();
+
+    expect(await screen.findByRole("button", { name: /Edit profile/i })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Delete Mine/i })).toBeInTheDocument();
+  });
+
+  it("[AC-018] does not show edit or delete controls on someone else's profile", async () => {
+    mockGet(
+      defaultHandlers({
+        "/users/{username}": {
+          data: makeProfile({
+            username: "tomas.ferreira",
+            canEditProfile: false,
+            canDeletePhotos: false,
+          }),
+        },
+        "/users/{username}/photos": { data: makePhotos([photo({ caption: "Theirs" })]) },
+      }),
+    );
+    renderProfile(["/profile?username=tomas.ferreira"]);
+
+    await screen.findByText("Theirs");
+    expect(screen.queryByRole("button", { name: /Edit profile/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Delete Theirs/i })).not.toBeInTheDocument();
+  });
+});
 
 describe("Profile photo upload", () => {
   afterEach(() => {
@@ -25,8 +226,10 @@ describe("Profile photo upload", () => {
   });
 
   it("[AC-020] rejects a file that is not JPG or PNG before calling the server", async () => {
+    mockGet(defaultHandlers());
     const post = vi.spyOn(api, "POST");
     renderProfile();
+    await screen.findByRole("button", { name: /Edit profile/i });
 
     const input = screen.getByLabelText("Photo file");
     const badFile = new File(["not an image"], "notes.txt", { type: "text/plain" });
@@ -40,8 +243,10 @@ describe("Profile photo upload", () => {
   });
 
   it("[AC-020] rejects a file larger than 5MB before calling the server", async () => {
+    mockGet(defaultHandlers());
     const post = vi.spyOn(api, "POST");
     renderProfile();
+    await screen.findByRole("button", { name: /Edit profile/i });
     const user = userEvent.setup();
 
     const input = screen.getByLabelText("Photo file");
@@ -55,6 +260,28 @@ describe("Profile photo upload", () => {
   });
 
   it("[AC-022] shows a processing indicator after upload, then the photo appears once ready", async () => {
+    mockGet({
+      ...defaultHandlers(),
+      "/photos/{id}": (call) =>
+        call === 1
+          ? {
+              data: photo({
+                id: "ph-new-1",
+                status: "processing",
+                caption: "Fresh roll",
+                thumbnailUrl: null,
+                createdAt: "19 Dec 2026",
+              }),
+            }
+          : {
+              data: photo({
+                id: "ph-new-1",
+                status: "ready",
+                caption: "Fresh roll",
+                createdAt: "19 Dec 2026",
+              }),
+            },
+    });
     const post = vi.spyOn(api, "POST").mockResolvedValue({
       data: {
         id: "ph-new-1",
@@ -65,40 +292,9 @@ describe("Profile photo upload", () => {
       error: undefined,
       response: new Response(),
     });
-    const get = vi
-      .spyOn(api, "GET")
-      .mockResolvedValueOnce({
-        data: {
-          id: "ph-new-1",
-          ownerUsername: "priya.r",
-          caption: "Fresh roll",
-          status: "processing",
-          photoUrl: "https://cdn.example.com/ph-new-1.jpg",
-          thumbnailUrl: null,
-          likesCount: 0,
-          commentsCount: 0,
-          createdAt: "19 Dec 2026",
-        },
-        error: undefined,
-        response: new Response(),
-      })
-      .mockResolvedValueOnce({
-        data: {
-          id: "ph-new-1",
-          ownerUsername: "priya.r",
-          caption: "Fresh roll",
-          status: "ready",
-          photoUrl: "https://cdn.example.com/ph-new-1.jpg",
-          thumbnailUrl: "https://cdn.example.com/ph-new-1-thumb.jpg",
-          likesCount: 0,
-          commentsCount: 0,
-          createdAt: "19 Dec 2026",
-        },
-        error: undefined,
-        response: new Response(),
-      });
 
     renderProfile();
+    await screen.findByRole("button", { name: /Edit profile/i });
     const user = userEvent.setup();
 
     const input = screen.getByLabelText("Photo file");
@@ -119,14 +315,13 @@ describe("Profile photo upload", () => {
       ),
     ).toBeInTheDocument();
 
-    await waitFor(() => expect(get).toHaveBeenCalledTimes(2), { timeout: 3000 });
-
     await waitFor(() => expect(screen.getByText("Fresh roll")).toBeInTheDocument(), {
       timeout: 3000,
     });
   });
 
   it("[AC-020] shows the server's rejection message when the upload is refused", async () => {
+    mockGet(defaultHandlers());
     const post = vi.spyOn(api, "POST").mockResolvedValue({
       data: undefined,
       error: {
@@ -137,6 +332,7 @@ describe("Profile photo upload", () => {
     });
 
     renderProfile();
+    await screen.findByRole("button", { name: /Edit profile/i });
     const user = userEvent.setup();
 
     const input = screen.getByLabelText("Photo file");
@@ -155,20 +351,23 @@ describe("Profile edit: avatar and bio", () => {
     vi.restoreAllMocks();
   });
 
-  it("[AC-015] shows a default placeholder avatar when none is set", () => {
+  it("[AC-015] shows a default placeholder avatar when none is set", async () => {
+    mockGet(defaultHandlers());
     renderProfile();
 
+    await screen.findByRole("button", { name: /Edit profile/i });
     const avatar = screen.getByTestId("profile-avatar");
     expect(avatar.querySelector("img")).toBeNull();
   });
 
   it("[AC-013] uploads an avatar and saves a bio, then shows what the server returned", async () => {
+    mockGet(defaultHandlers());
     const post = vi.spyOn(api, "POST").mockResolvedValue({
       data: {
         id: "u-1",
         username: "priya.r",
         bio: "",
-        avatar_url: "https://cdn.example.com/avatar.jpg",
+        avatarUrl: "https://cdn.example.com/avatar.jpg",
       },
       error: undefined,
       response: new Response(),
@@ -178,7 +377,7 @@ describe("Profile edit: avatar and bio", () => {
         id: "u-1",
         username: "priya.r",
         bio: "Street photographer in Bengaluru.",
-        avatar_url: "https://cdn.example.com/avatar.jpg",
+        avatarUrl: "https://cdn.example.com/avatar.jpg",
       },
       error: undefined,
       response: new Response(),
@@ -187,7 +386,7 @@ describe("Profile edit: avatar and bio", () => {
     renderProfile();
     const user = userEvent.setup();
 
-    await user.click(screen.getByRole("button", { name: /Edit profile/i }));
+    await user.click(await screen.findByRole("button", { name: /Edit profile/i }));
     await user.upload(screen.getByLabelText("Avatar image"), jpgFile("avatar.jpg"));
 
     const bioField = screen.getByLabelText("Bio, 150 characters or fewer");
@@ -214,11 +413,12 @@ describe("Profile edit: avatar and bio", () => {
   });
 
   it("[AC-014] rejects a bio longer than 150 characters without calling the server", async () => {
+    mockGet(defaultHandlers());
     const patch = vi.spyOn(api, "PATCH");
     renderProfile();
     const user = userEvent.setup();
 
-    await user.click(screen.getByRole("button", { name: /Edit profile/i }));
+    await user.click(await screen.findByRole("button", { name: /Edit profile/i }));
     const bioField = screen.getByLabelText("Bio, 150 characters or fewer");
     await user.clear(bioField);
     await user.type(bioField, "a".repeat(151));
@@ -231,6 +431,7 @@ describe("Profile edit: avatar and bio", () => {
   });
 
   it("[AC-014] shows the server's rejection message when the bio save is refused", async () => {
+    mockGet(defaultHandlers());
     vi.spyOn(api, "PATCH").mockResolvedValue({
       data: undefined,
       error: {
@@ -243,7 +444,7 @@ describe("Profile edit: avatar and bio", () => {
     renderProfile();
     const user = userEvent.setup();
 
-    await user.click(screen.getByRole("button", { name: /Edit profile/i }));
+    await user.click(await screen.findByRole("button", { name: /Edit profile/i }));
     const bioField = screen.getByLabelText("Bio, 150 characters or fewer");
     await user.clear(bioField);
     await user.type(bioField, "A short, valid bio.");

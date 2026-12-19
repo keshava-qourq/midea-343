@@ -71,6 +71,25 @@ class PasswordResetToken(Base):
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class Follow(Base):
+    """One user following another (US-008): one row per follower/followee pair.
+
+    Composite primary key on `(follower_id, followee_id)`, so a pair can exist at most
+    once -- following twice is a no-op, not two rows. GET /users/{username} counts rows
+    here for the public profile's follower/following counts (AC-016).
+    """
+
+    __tablename__ = "follows"
+
+    follower_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), primary_key=True, nullable=False
+    )
+    followee_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), primary_key=True, nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class Photo(Base):
     """An uploaded photo (US-006): one row per upload.
 
