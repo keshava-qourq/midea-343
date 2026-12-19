@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -33,10 +33,23 @@ function makeFeedItem(overrides = {}) {
   };
 }
 
-/** Dispatches api.GET by path, so mount-time /auth/me and /feed loads do not collide. */
+function makeNotification(overrides = {}) {
+  return {
+    id: "notif-1",
+    type: "like",
+    actorUsername: "helene.dubois",
+    photoId: "ph-1",
+    isRead: false,
+    createdAt: "Today, 09:41",
+    ...overrides,
+  };
+}
+
+/** Dispatches api.GET by path, so mount-time /auth/me, /feed and /notifications loads do not collide. */
 function mockGet(handlers) {
+  const defaults = { "/notifications": { data: { items: [] } } };
   return vi.spyOn(api, "GET").mockImplementation(async (path) => {
-    const handler = handlers[path];
+    const handler = handlers[path] ?? defaults[path];
     if (!handler) throw new Error("Unhandled GET " + path);
     return { error: undefined, response: new Response(), ...handler };
   });
@@ -238,6 +251,8 @@ describe("Home: feed of followed users (AC-028, AC-029, AC-030)", () => {
     get.mockImplementation(async (path) => {
       if (path === "/auth/me")
         return { data: makeMe(), error: undefined, response: new Response() };
+      if (path === "/notifications")
+        return { data: { items: [] }, error: undefined, response: new Response() };
       if (path === "/feed")
         return {
           data: { items: [makeFeedItem()], emptyStateMessage: null },
@@ -251,5 +266,95 @@ describe("Home: feed of followed users (AC-028, AC-029, AC-030)", () => {
     await user.click(screen.getByRole("button", { name: "Load the feed again" }));
 
     await waitFor(() => expect(screen.getByText("Ferry out of Terschelling.")).toBeInTheDocument());
+  });
+});
+
+describe("Home: notifications list (AC-043)", () => {
+  afterEach(() => {
+    clearSessionToken();
+    vi.restoreAllMocks();
+  });
+
+  it("[AC-043] shows the unread count and the notifications newest first, identifying the actor and the action", async () => {
+    setSessionToken(crypto.randomUUID());
+    mockGet({
+      "/auth/me": { data: makeMe() },
+      "/feed": { data: { items: [], emptyStateMessage: "Your feed is empty." } },
+      "/notifications": {
+        data: {
+          items: [
+            makeNotification({
+              id: "notif-newest",
+              type: "comment",
+              actorUsername: "toby.m",
+              isRead: false,
+              createdAt: "Today, 10:00",
+            }),
+            makeNotification({
+              id: "notif-older",
+              type: "follow",
+              actorUsername: "ana.bezerra",
+              isRead: true,
+              createdAt: "Yesterday, 15:30",
+            }),
+          ],
+        },
+      },
+    });
+
+    renderHome();
+    const user = userEvent.setup();
+
+    expect(await screen.findByText("1 new")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Notifications/ }));
+
+    const dialog = screen.getByRole("dialog", { name: "Notifications" });
+    expect(within(dialog).getByText("@toby.m")).toBeInTheDocument();
+    expect(within(dialog).getByText("commented on your photo")).toBeInTheDocument();
+    expect(within(dialog).getByText("@ana.bezerra")).toBeInTheDocument();
+    expect(within(dialog).getByText("started following you")).toBeInTheDocument();
+
+    const names = within(dialog)
+      .getAllByText(/^@/)
+      .map((el) => el.textContent);
+    expect(names).toEqual(["@toby.m", "@ana.bezerra"]);
+  });
+
+  it("[AC-043] shows a message when there are no notifications", async () => {
+    setSessionToken(crypto.randomUUID());
+    mockGet({
+      "/auth/me": { data: makeMe() },
+      "/feed": { data: { items: [], emptyStateMessage: "Your feed is empty." } },
+      "/notifications": { data: { items: [] } },
+    });
+
+    renderHome();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: /Notifications/ }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Notifications" });
+    expect(within(dialog).getByText("No notifications yet.")).toBeInTheDocument();
+  });
+
+  it("[AC-043] shows the server's error message when notifications fail to load", async () => {
+    setSessionToken(crypto.randomUUID());
+    mockGet({
+      "/auth/me": { data: makeMe() },
+      "/feed": { data: { items: [], emptyStateMessage: "Your feed is empty." } },
+      "/notifications": {
+        error: { code: "server_error", message: "Your notifications could not be reached." },
+      },
+    });
+
+    renderHome();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: /Notifications/ }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Notifications" });
+    expect(
+      within(dialog).getByText("Your notifications could not be reached."),
+    ).toBeInTheDocument();
   });
 });

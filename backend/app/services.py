@@ -11,6 +11,7 @@ import os
 import tempfile
 import threading
 import time
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
@@ -19,7 +20,7 @@ from uuid import uuid4
 from PIL import Image
 from sendgrid import SendGridAPIClient
 from sendgrid.helpers.mail import Mail
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
@@ -422,17 +423,57 @@ def notify_new_comment(db: DbSession, photo: Photo, actor: User) -> None:
     db.commit()
 
 
-def list_notifications_for_recipient(db: DbSession, recipient_id: str) -> list[Notification]:
-    """Every notification addressed to `recipient_id`, newest first (AC-031, AC-034):
-    backs GET /notifications, which the photo owner uses to see who liked or commented
-    on their photos."""
-    return list(
+@dataclass
+class NotificationView:
+    """A read-only snapshot of one notification row, taken before a mark-as-read update
+    is committed (AC-043): backs GET /notifications so the response the caller gets
+    back for this very call still shows `is_read` as it stood before this call, even
+    though the database is updated to mark it read for every later call."""
+
+    id: str
+    type: str
+    actor_id: str
+    photo_id: str | None
+    is_read: bool
+    created_at: datetime
+
+
+def list_notifications_for_recipient(db: DbSession, recipient_id: str) -> list[NotificationView]:
+    """Every notification addressed to `recipient_id`, newest first (AC-031, AC-034,
+    AC-043): backs GET /notifications, which a user uses to see who followed, liked or
+    commented on them.
+
+    The notifications this call returns are marked as read in the database before this
+    function returns (AC-043), so a later call shows them as read; but the snapshot
+    returned by *this* call still reflects each notification's `is_read` as it stood
+    before this call marked it, so a caller still sees their newly-arrived
+    notifications as unread the first time they view them."""
+    rows = list(
         db.scalars(
             select(Notification)
             .where(Notification.recipient_id == recipient_id)
             .order_by(Notification.created_at.desc())
         )
     )
+    snapshot = [
+        NotificationView(
+            id=row.id,
+            type=row.type,
+            actor_id=row.actor_id,
+            photo_id=row.photo_id,
+            is_read=row.is_read,
+            created_at=row.created_at,
+        )
+        for row in rows
+    ]
+    unread_ids = [row.id for row in rows if not row.is_read]
+    if unread_ids:
+        db.execute(
+            update(Notification).where(Notification.id.in_(unread_ids)).values(is_read=True),
+            execution_options={"synchronize_session": "fetch"},
+        )
+        db.commit()
+    return snapshot
 
 
 def add_comment(db: DbSession, photo: Photo, author: User, text: str) -> Comment:
@@ -539,10 +580,35 @@ def is_following(db: DbSession, follower_id: str, followee_id: str) -> bool:
     )
 
 
+NOTIFICATION_TYPE_FOLLOW = "follow"
+
+
+def notify_new_follow(db: DbSession, follower: User, target: User) -> None:
+    """Record an in-app notification for `target` that `follower` followed them
+    (AC-042); never called for a self-follow, which follow_user already turns into a
+    no-op before this would run (AC-044)."""
+    if str(follower.id) == str(target.id):
+        return
+    db.add(
+        Notification(
+            id=str(uuid4()),
+            recipient_id=target.id,
+            actor_id=follower.id,
+            type=NOTIFICATION_TYPE_FOLLOW,
+            photo_id=None,
+            is_read=False,
+            created_at=datetime.now(UTC),
+        )
+    )
+    db.commit()
+
+
 def follow_user(db: DbSession, follower: User, target: User) -> None:
     """Make `follower` follow `target` immediately, no approval needed (AC-025): their
     photos become eligible for `follower`'s home feed. A no-op, not an error, when
-    `follower` already follows `target`, so following twice never raises."""
+    `follower` already follows `target`, so following twice never raises. Notifies
+    `target` of the new follow (AC-042), but never when following yourself and never
+    again for a follow that already existed."""
     if follower.id == target.id:
         return
     if is_following(db, follower.id, target.id):
@@ -555,6 +621,7 @@ def follow_user(db: DbSession, follower: User, target: User) -> None:
         )
     )
     db.commit()
+    notify_new_follow(db, follower, target)
 
 
 def unfollow_user(db: DbSession, follower: User, target: User) -> None:
@@ -590,6 +657,31 @@ def feed_photos_page(
     rows = list(db.scalars(query))
     has_more = len(rows) > USER_PHOTOS_PAGE_SIZE
     page = rows[:USER_PHOTOS_PAGE_SIZE]
+    next_cursor = encode_photo_cursor(page[-1]) if has_more and page else None
+    return page, next_cursor
+
+
+EXPLORE_PAGE_SIZE = 20
+"""How many photos GET /explore returns per page, newest first (AC-039)."""
+
+
+def explore_photos_page(db: DbSession, cursor: str | None) -> tuple[list[Photo], str | None]:
+    """Up to EXPLORE_PAGE_SIZE recent public photos from across the network, newest
+    first (AC-039): not limited to users the caller follows. Excludes photos owned by a
+    banned user (AC-040); a photo removed by moderation or by its owner is already gone
+    from the photos table (remove_photo), so it is excluded without any extra check."""
+    query = select(Photo).join(User, Photo.owner_id == User.id).where(User.banned.is_(False))
+    position = decode_photo_cursor(cursor) if cursor else None
+    if position is not None:
+        created_at, photo_id = position
+        query = query.where(
+            (Photo.created_at < created_at)
+            | ((Photo.created_at == created_at) & (Photo.id < photo_id))
+        )
+    query = query.order_by(Photo.created_at.desc(), Photo.id.desc()).limit(EXPLORE_PAGE_SIZE + 1)
+    rows = list(db.scalars(query))
+    has_more = len(rows) > EXPLORE_PAGE_SIZE
+    page = rows[:EXPLORE_PAGE_SIZE]
     next_cursor = encode_photo_cursor(page[-1]) if has_more and page else None
     return page, next_cursor
 
@@ -635,6 +727,28 @@ def user_photos_page(
     page = rows[:USER_PHOTOS_PAGE_SIZE]
     next_cursor = encode_photo_cursor(page[-1]) if has_more and page else None
     return page, next_cursor
+
+
+USER_SEARCH_RESULTS_LIMIT = 50
+"""The most users GET /search/users returns for one query (AC-037)."""
+
+
+def search_users(db: DbSession, q: str) -> list[User]:
+    """Every user whose username or display name contains `q`, case-insensitively
+    (AC-037), ordered by username, up to USER_SEARCH_RESULTS_LIMIT; an empty list when
+    `q` is blank or matches no one (AC-038)."""
+    term = q.strip()
+    if not term:
+        return []
+    pattern = f"%{term}%"
+    return list(
+        db.scalars(
+            select(User)
+            .where(User.username.ilike(pattern) | User.display_name.ilike(pattern))
+            .order_by(User.username)
+            .limit(USER_SEARCH_RESULTS_LIMIT)
+        )
+    )
 
 
 def configured_services() -> dict[str, bool]:

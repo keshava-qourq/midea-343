@@ -19,14 +19,18 @@ from sqlalchemy.orm import Session
 
 from app.database import Base
 from app.errors import ApiException
-from app.models import Photo
+from app.models import Photo, User
 from app.services import (
     MAX_PHOTO_BYTES,
     PHOTO_STATUS_COMPLETED,
     PHOTO_STATUS_PROCESSING,
     THUMBNAIL_MAX_DIMENSION,
+    add_comment,
+    likes_count,
+    list_comments_for_photo,
     process_photo,
     strip_exif_and_thumbnail,
+    toggle_like,
     validate_photo_upload,
 )
 
@@ -155,3 +159,57 @@ def test_ac022_process_photo_moves_a_photo_from_processing_to_completed(
     assert refreshed.exif_stripped is True
     assert refreshed.thumbnail_key is not None
     assert refreshed.caption == "Morning run"
+
+
+def _make_user(db: Session, username: str) -> User:
+    user = User(
+        id=str(uuid4()),
+        email=f"{username}@example.com",
+        username=username,
+        password_hash="x",
+        role="user",
+        banned=False,
+        bio="",
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+def _make_photo(db: Session, owner: User) -> Photo:
+    photo = Photo(
+        id=str(uuid4()),
+        owner_id=owner.id,
+        caption="Autumn colours",
+        status=PHOTO_STATUS_COMPLETED,
+        content_type="image/jpeg",
+        original_key=f"originals/{uuid4()}.jpg",
+        thumbnail_key=None,
+        exif_stripped=True,
+        created_at=datetime.now(UTC),
+    )
+    db.add(photo)
+    db.commit()
+    db.refresh(photo)
+    return photo
+
+
+def test_ac041_photo_detail_data_includes_likes_count_and_comments(session: Session) -> None:
+    """TC-117: a photo with 3 likes and 2 comments reports both counts and the comment
+    text."""
+    kara = _make_user(session, "kara")
+    leo = _make_user(session, "leo")
+    mira = _make_user(session, "mira")
+    nico = _make_user(session, "nico")
+    photo = _make_photo(session, kara)
+
+    toggle_like(session, photo, leo)
+    toggle_like(session, photo, mira)
+    toggle_like(session, photo, nico)
+    add_comment(session, photo, leo, "Beautiful shot")
+    add_comment(session, photo, mira, "Love this")
+
+    assert likes_count(session, photo.id) == 3
+    comments = list_comments_for_photo(session, photo.id)
+    assert [c.text for c in comments] == ["Beautiful shot", "Love this"]

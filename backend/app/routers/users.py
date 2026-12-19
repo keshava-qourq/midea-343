@@ -17,14 +17,17 @@ from sqlalchemy.orm import Session as DbSession
 
 from app.auth import SESSION_LIFETIME, current_user, find_session_by_token
 from app.database import get_db
-from app.errors import NOT_FOLLOWING, USER_NOT_FOUND
+from app.errors import AUTH_REQUIRED, NOT_FOLLOWING, USER_NOT_FOUND
 from app.models import User
 from app.schemas import (
+    SEARCH_NO_RESULTS_MESSAGE,
     ErrorResponse,
     FollowResponse,
     PhotoResponse,
     PublicProfileResponse,
     UserPhotosResponse,
+    UserSearchResponse,
+    UserSearchResult,
 )
 from app.services import follow_user as follow_user_service
 from app.services import (
@@ -33,6 +36,7 @@ from app.services import (
     get_user_by_username_or_404,
     is_own_profile,
     public_avatar_url,
+    search_users,
     user_photos_page,
 )
 from app.services import unfollow_user as unfollow_user_service
@@ -198,4 +202,37 @@ def unfollow_user(
         username=target.username or target.email,
         is_following=False,
         followers_count=followers_count(db, target.id),
+    )
+
+
+@router.get(
+    "/search/users",
+    response_model=UserSearchResponse,
+    responses={
+        AUTH_REQUIRED.status: {
+            "model": ErrorResponse,
+            "description": AUTH_REQUIRED.message,
+        },
+    },
+)
+def search_users_endpoint(
+    q: str,
+    current: Annotated[User, Depends(current_user)],
+    db: Annotated[DbSession, Depends(get_db)],
+) -> UserSearchResponse:
+    """Users whose username or display name matches `q` (AC-037), each with their
+    avatar and username so the caller can visit their profile; an empty `items` list
+    with `empty_state_message` set when none match (AC-038). Requires a signed-in
+    session (TC-108)."""
+    matches = search_users(db, q)
+    items = [
+        UserSearchResult(
+            username=match.username or match.email,
+            avatar_url=public_avatar_url(match),
+        )
+        for match in matches
+    ]
+    return UserSearchResponse(
+        items=items,
+        empty_state_message=None if items else SEARCH_NO_RESULTS_MESSAGE,
     )

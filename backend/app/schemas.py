@@ -141,26 +141,37 @@ BIO_MAX_LENGTH = 1000
 states this limit (TC-044)."""
 
 
+DISPLAY_NAME_MAX_LENGTH = 150
+"""The longest display name PATCH /me/profile accepts; longer is a 422 whose message
+states this limit. GET /search/users matches a search term against it as well as
+against `username` (AC-037)."""
+
+
 class ProfileUpdateRequest(ApiModel):
-    """Body of PATCH /me/profile: the new bio to save (AC-013).
+    """Body of PATCH /me/profile: the new bio to save (AC-013), and optionally a
+    display name (US-012) so the caller can be found by it (AC-037) as well as by their
+    username.
 
     A bio longer than BIO_MAX_LENGTH is rejected here, as a standard FastAPI 422
     validation error whose message states the length limit, before any handler runs
-    (AC-014)."""
+    (AC-014). A display name longer than DISPLAY_NAME_MAX_LENGTH is rejected the same
+    way."""
 
     bio: str = Field(max_length=BIO_MAX_LENGTH)
+    display_name: str | None = Field(default=None, max_length=DISPLAY_NAME_MAX_LENGTH)
 
 
 class ProfileResponse(ApiModel):
     """What PATCH /me/profile and POST /me/avatar return: the caller's own profile with
-    its current avatar and bio (AC-013, AC-014). `avatar_url` is None when no avatar has
-    ever been uploaded, in which case the public profile shows a default placeholder
-    instead (AC-015)."""
+    its current avatar, bio and display name (AC-013, AC-014). `avatar_url` is None when
+    no avatar has ever been uploaded, in which case the public profile shows a default
+    placeholder instead (AC-015). `display_name` is None until the caller has set one."""
 
     id: str
     username: str
     bio: str
     avatar_url: str | None = None
+    display_name: str | None = None
 
 
 CAPTION_MAX_LENGTH = 2200
@@ -194,13 +205,27 @@ class PublicProfileResponse(ApiModel):
     can_delete_photos: bool = False
 
 
+class CommentResponse(ApiModel):
+    """One comment on a photo: its text, its author's username (AC-034), and whether the
+    caller may delete it. `can_delete` is True only when the caller is the comment's
+    author or the photo's owner (AC-036)."""
+
+    id: str
+    photo_id: str
+    author_username: str
+    text: str
+    created_at: str
+    can_delete: bool = False
+
+
 class PhotoResponse(ApiModel):
     """What GET /photos/{id} returns: the full-size photo with its caption, likes and
-    comments (AC-019), its processing status (AC-022), and a thumbnail once processing
-    has completed. The stored and displayed image never carries EXIF location data
-    (AC-021, NFR-007). `can_delete` is True only when the caller owns the photo
-    (AC-024, TC-038): a non-owner viewing the photo receives no indication they may
-    delete it."""
+    comments (AC-019, AC-041), its processing status (AC-022), and a thumbnail once
+    processing has completed. The stored and displayed image never carries EXIF
+    location data (AC-021, NFR-007). `can_delete` is True only when the caller owns the
+    photo (AC-024, TC-038): a non-owner viewing the photo receives no indication they
+    may delete it. `comments` lists every comment on the photo, oldest first, so the
+    detail view can show them alongside the caption and like count (AC-041, TC-117)."""
 
     id: str
     owner_username: str
@@ -210,6 +235,7 @@ class PhotoResponse(ApiModel):
     thumbnail_url: str | None = None
     likes_count: int = 0
     comments_count: int = 0
+    comments: list[CommentResponse] = []
     created_at: str
     can_delete: bool = False
     liked_by_me: bool = False
@@ -219,6 +245,15 @@ class UserPhotosResponse(ApiModel):
     """What GET /users/{username}/photos returns: that user's photo grid, newest first
     (AC-016), or an empty `items` list as the empty-state when they have not uploaded
     any photos (AC-017)."""
+
+    items: list[PhotoResponse] = []
+    next_cursor: str | None = None
+
+
+class ExploreResponse(ApiModel):
+    """What GET /explore returns: recent public photos from all users, newest first,
+    not limited to those the caller follows (AC-039), excluding any photo removed by
+    moderation or by its owner and any photo owned by a banned user (AC-040)."""
 
     items: list[PhotoResponse] = []
     next_cursor: str | None = None
@@ -301,19 +336,6 @@ class CommentCreateRequest(ApiModel):
     text: str = Field(min_length=1, max_length=COMMENT_MAX_LENGTH)
 
 
-class CommentResponse(ApiModel):
-    """One comment on a photo: its text, its author's username (AC-034), and whether the
-    caller may delete it. `can_delete` is True only when the caller is the comment's
-    author or the photo's owner (AC-036)."""
-
-    id: str
-    photo_id: str
-    author_username: str
-    text: str
-    created_at: str
-    can_delete: bool = False
-
-
 class CommentListResponse(ApiModel):
     """What GET /photos/{id}/comments returns: every comment on the photo, oldest
     first, each with its author's username (AC-034)."""
@@ -327,3 +349,48 @@ class CommentDeleteResponse(ApiModel):
 
     id: str
     message: str = "Comment deleted."
+
+
+class NotificationResponse(ApiModel):
+    """One in-app notification (US-010 for likes, US-011 for comments, US-014 for
+    follows): what happened, who did it, and on which photo, if the event was about one
+    (AC-042). `type` is "follow", "like" or "comment". `photo_id` is None for a follow
+    notification, which is not about any photo. `is_read` is False the first time the
+    recipient's GET /notifications response includes it, and True on every later
+    response once that first retrieval has marked it read (AC-043)."""
+
+    id: str
+    type: str
+    actor_username: str
+    photo_id: str | None = None
+    is_read: bool = False
+    created_at: str
+
+
+class NotificationListResponse(ApiModel):
+    """What GET /notifications returns: every notification addressed to the caller,
+    newest first (AC-043)."""
+
+    items: list[NotificationResponse] = []
+
+
+SEARCH_NO_RESULTS_MESSAGE = "No users found matching your search."
+"""Shown by GET /search/users when no user's username or display name matches the
+search term (AC-038)."""
+
+
+class UserSearchResult(ApiModel):
+    """One user in a search result: just enough to show and link to their profile
+    (AC-037)."""
+
+    username: str
+    avatar_url: str | None = None
+
+
+class UserSearchResponse(ApiModel):
+    """What GET /search/users returns: every user whose username or display name
+    matches the search term (AC-037), or an empty `items` list with
+    `empty_state_message` set when none match (AC-038)."""
+
+    items: list[UserSearchResult] = []
+    empty_state_message: str | None = None

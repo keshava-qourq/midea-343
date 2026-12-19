@@ -8,6 +8,7 @@ import { Icons } from "@/lib/icons";
 import { brand } from "@/lib/brand";
 import { useNavigate } from "@/lib/navigate";
 import { api } from "@/api/client";
+import { mediaUrl } from "@/lib/api";
 
 const { Button, Textarea, Label, Select, Avatar, Stat, Empty } = UI;
 
@@ -409,7 +410,7 @@ export default function Screen() {
               {img !== "error" ? (
                 <img
                   key={attempt}
-                  src={photo.photoUrl}
+                  src={mediaUrl(photo.photoUrl)}
                   alt={photo.caption}
                   onLoad={() => setImg("ready")}
                   onError={() => setImg("error")}

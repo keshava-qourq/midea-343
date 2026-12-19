@@ -325,6 +325,64 @@
         }
       }
     },
+    "/explore": {
+      "get": {
+        "tags": [
+          "Explore"
+        ],
+        "summary": "Get Explore",
+        "description": "Recent public photos from across the network, newest first (AC-039), excluding\nphotos removed by moderation or by their owner and photos owned by banned users\n(AC-040).",
+        "operationId": "get_explore_explore_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExploreResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in to continue."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/users/{id}/ban": {
       "post": {
         "tags": [
@@ -645,7 +703,7 @@
           "Profile"
         ],
         "summary": "Update Profile",
-        "description": "Save the caller's new bio (AC-014): `ProfileUpdateRequest` has already rejected\nanything over BIO_MAX_LENGTH, stating the limit, before this handler runs.",
+        "description": "Save the caller's new bio (AC-014) and display name (US-012):\n`ProfileUpdateRequest` has already rejected anything over BIO_MAX_LENGTH or\nDISPLAY_NAME_MAX_LENGTH, stating the limit, before this handler runs.",
         "operationId": "update_profile_me_profile_patch",
         "requestBody": {
           "content": {
@@ -999,6 +1057,64 @@
         }
       }
     },
+    "/search/users": {
+      "get": {
+        "tags": [
+          "Profiles"
+        ],
+        "summary": "Search Users Endpoint",
+        "description": "Users whose username or display name matches `q` (AC-037), each with their\navatar and username so the caller can visit their profile; an empty `items` list\nwith `empty_state_message` set when none match (AC-038). Requires a signed-in\nsession (TC-108).",
+        "operationId": "search_users_endpoint_search_users_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserSearchResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in to continue.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/photos/{id}/comments": {
       "get": {
         "tags": [
@@ -1189,6 +1305,36 @@
             }
           }
         }
+      }
+    },
+    "/notifications": {
+      "get": {
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "List Notifications",
+        "description": "Every notification addressed to the caller, newest first, marked as read once\nthis call has returned them (AC-042, AC-043).",
+        "operationId": "list_notifications_notifications_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in to continue."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/health": {
@@ -1417,6 +1563,32 @@
         "title": "ErrorResponse",
         "description": "The body of every error an endpoint in this story returns."
       },
+      "ExploreResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoResponse"
+            },
+            "type": "array",
+            "title": "Items",
+            "default": []
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor"
+          }
+        },
+        "type": "object",
+        "title": "ExploreResponse",
+        "description": "What GET /explore returns: recent public photos from all users, newest first,\nnot limited to those the caller follows (AC-039), excluding any photo removed by\nmoderation or by its owner and any photo owned by a banned user (AC-040)."
+      },
       "FeedItem": {
         "properties": {
           "id": {
@@ -1617,6 +1789,66 @@
         "title": "LogoutResponse",
         "description": "What POST /auth/logout returns once the current session token is revoked (AC-007)."
       },
+      "NotificationListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NotificationResponse"
+            },
+            "type": "array",
+            "title": "Items",
+            "default": []
+          }
+        },
+        "type": "object",
+        "title": "NotificationListResponse",
+        "description": "What GET /notifications returns: every notification addressed to the caller,\nnewest first (AC-043)."
+      },
+      "NotificationResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "actorUsername": {
+            "type": "string",
+            "title": "Actorusername"
+          },
+          "photoId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photoid"
+          },
+          "isRead": {
+            "type": "boolean",
+            "title": "Isread",
+            "default": false
+          },
+          "createdAt": {
+            "type": "string",
+            "title": "Createdat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "actorUsername",
+          "createdAt"
+        ],
+        "title": "NotificationResponse",
+        "description": "One in-app notification (US-010 for likes, US-011 for comments, US-014 for\nfollows): what happened, who did it, and on which photo, if the event was about one\n(AC-042). `type` is \"follow\", \"like\" or \"comment\". `photo_id` is None for a follow\nnotification, which is not about any photo. `is_read` is False the first time the\nrecipient's GET /notifications response includes it, and True on every later\nresponse once that first retrieval has marked it read (AC-043)."
+      },
       "PasswordResetConfirmRequest": {
         "properties": {
           "token": {
@@ -1745,6 +1977,14 @@
             "title": "Commentscount",
             "default": 0
           },
+          "comments": {
+            "items": {
+              "$ref": "#/components/schemas/CommentResponse"
+            },
+            "type": "array",
+            "title": "Comments",
+            "default": []
+          },
           "createdAt": {
             "type": "string",
             "title": "Createdat"
@@ -1770,7 +2010,7 @@
           "createdAt"
         ],
         "title": "PhotoResponse",
-        "description": "What GET /photos/{id} returns: the full-size photo with its caption, likes and\ncomments (AC-019), its processing status (AC-022), and a thumbnail once processing\nhas completed. The stored and displayed image never carries EXIF location data\n(AC-021, NFR-007). `can_delete` is True only when the caller owns the photo\n(AC-024, TC-038): a non-owner viewing the photo receives no indication they may\ndelete it."
+        "description": "What GET /photos/{id} returns: the full-size photo with its caption, likes and\ncomments (AC-019, AC-041), its processing status (AC-022), and a thumbnail once\nprocessing has completed. The stored and displayed image never carries EXIF\nlocation data (AC-021, NFR-007). `can_delete` is True only when the caller owns the\nphoto (AC-024, TC-038): a non-owner viewing the photo receives no indication they\nmay delete it. `comments` lists every comment on the photo, oldest first, so the\ndetail view can show them alongside the caption and like count (AC-041, TC-117)."
       },
       "PhotoUploadResponse": {
         "properties": {
@@ -1825,6 +2065,17 @@
               }
             ],
             "title": "Avatarurl"
+          },
+          "displayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Displayname"
           }
         },
         "type": "object",
@@ -1834,7 +2085,7 @@
           "bio"
         ],
         "title": "ProfileResponse",
-        "description": "What PATCH /me/profile and POST /me/avatar return: the caller's own profile with\nits current avatar and bio (AC-013, AC-014). `avatar_url` is None when no avatar has\never been uploaded, in which case the public profile shows a default placeholder\ninstead (AC-015)."
+        "description": "What PATCH /me/profile and POST /me/avatar return: the caller's own profile with\nits current avatar, bio and display name (AC-013, AC-014). `avatar_url` is None when\nno avatar has ever been uploaded, in which case the public profile shows a default\nplaceholder instead (AC-015). `display_name` is None until the caller has set one."
       },
       "ProfileUpdateRequest": {
         "properties": {
@@ -1842,6 +2093,18 @@
             "type": "string",
             "maxLength": 1000,
             "title": "Bio"
+          },
+          "displayName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 150
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Displayname"
           }
         },
         "type": "object",
@@ -1849,7 +2112,7 @@
           "bio"
         ],
         "title": "ProfileUpdateRequest",
-        "description": "Body of PATCH /me/profile: the new bio to save (AC-013).\n\nA bio longer than BIO_MAX_LENGTH is rejected here, as a standard FastAPI 422\nvalidation error whose message states the length limit, before any handler runs\n(AC-014)."
+        "description": "Body of PATCH /me/profile: the new bio to save (AC-013), and optionally a\ndisplay name (US-012) so the caller can be found by it (AC-037) as well as by their\nusername.\n\nA bio longer than BIO_MAX_LENGTH is rejected here, as a standard FastAPI 422\nvalidation error whose message states the length limit, before any handler runs\n(AC-014). A display name longer than DISPLAY_NAME_MAX_LENGTH is rejected the same\nway."
       },
       "PublicProfileResponse": {
         "properties": {
@@ -1987,6 +2250,57 @@
         "type": "object",
         "title": "UserPhotosResponse",
         "description": "What GET /users/{username}/photos returns: that user's photo grid, newest first\n(AC-016), or an empty `items` list as the empty-state when they have not uploaded\nany photos (AC-017)."
+      },
+      "UserSearchResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/UserSearchResult"
+            },
+            "type": "array",
+            "title": "Items",
+            "default": []
+          },
+          "emptyStateMessage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emptystatemessage"
+          }
+        },
+        "type": "object",
+        "title": "UserSearchResponse",
+        "description": "What GET /search/users returns: every user whose username or display name\nmatches the search term (AC-037), or an empty `items` list with\n`empty_state_message` set when none match (AC-038)."
+      },
+      "UserSearchResult": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "avatarUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatarurl"
+          }
+        },
+        "type": "object",
+        "required": [
+          "username"
+        ],
+        "title": "UserSearchResult",
+        "description": "One user in a search result: just enough to show and link to their profile\n(AC-037)."
       },
       "ValidationError": {
         "properties": {
