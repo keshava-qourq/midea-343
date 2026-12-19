@@ -718,8 +718,13 @@
           "Profiles"
         ],
         "summary": "Get User Photos",
-        "description": "The photo grid for `username`, newest first (AC-016), or an empty `items` list\nwhen they have not uploaded any (AC-017); 404 when no such user exists.",
+        "description": "The photo grid for `username`, newest first (AC-016), or an empty `items` list\nwhen they have not uploaded any (AC-017); 404 when no such user exists. Each photo's\n`can_delete` is True only when `viewer` is this same user, the owner, viewing their\nown grid (AC-018, TC-054).",
         "operationId": "get_user_photos_users__username__photos_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "username",

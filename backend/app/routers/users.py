@@ -24,6 +24,7 @@ from app.services import (
     followers_count,
     following_count,
     get_user_by_username_or_404,
+    is_own_profile,
     public_avatar_url,
     user_photos_page,
 )
@@ -80,7 +81,7 @@ def get_public_profile(
     `can_edit_profile`/`can_delete_photos` set True only when `viewer` is this same
     user viewing their own profile (AC-018, TC-065, TC-066)."""
     target = get_user_by_username_or_404(db, username)
-    is_owner = viewer is not None and viewer.id == target.id
+    is_owner = is_own_profile(viewer, target)
     return PublicProfileResponse(
         id=target.id,
         username=target.username or target.email,
@@ -105,13 +106,17 @@ def get_public_profile(
 )
 def get_user_photos(
     username: str,
+    viewer: Annotated[User | None, Depends(optional_current_user)],
     db: Annotated[DbSession, Depends(get_db)],
     cursor: str | None = None,
 ) -> UserPhotosResponse:
     """The photo grid for `username`, newest first (AC-016), or an empty `items` list
-    when they have not uploaded any (AC-017); 404 when no such user exists."""
+    when they have not uploaded any (AC-017); 404 when no such user exists. Each photo's
+    `can_delete` is True only when `viewer` is this same user, the owner, viewing their
+    own grid (AC-018, TC-054)."""
     target = get_user_by_username_or_404(db, username)
     owner_name = target.username or target.email
+    is_owner = is_own_profile(viewer, target)
     photos, next_cursor = user_photos_page(db, target.id, cursor)
     items = [
         PhotoResponse(
@@ -124,6 +129,7 @@ def get_user_photos(
             likes_count=0,
             comments_count=0,
             created_at=photo.created_at.isoformat(),
+            can_delete=is_owner,
         )
         for photo in photos
     ]

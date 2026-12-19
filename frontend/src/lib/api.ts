@@ -38,6 +38,14 @@ export function setSessionToken(token: string): void {
   }
 }
 
+// The API's media/image endpoints return paths ("/users/{username}/avatar/image"), not
+// absolute URLs: the page is served from a different host than the API, so every screen
+// that sets an `<img>` src from the API must resolve it through this one helper first.
+export function mediaUrl(url: string | null | undefined): string | undefined {
+  if (!url) return undefined;
+  return url.startsWith("/") ? API_BASE_URL.replace(/\/+$/, "") + url : url;
+}
+
 export function clearSessionToken(): void {
   if (typeof window === "undefined") return;
   try {

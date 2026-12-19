@@ -315,7 +315,9 @@ export interface paths {
         /**
          * Get User Photos
          * @description The photo grid for `username`, newest first (AC-016), or an empty `items` list
-         *     when they have not uploaded any (AC-017); 404 when no such user exists.
+         *     when they have not uploaded any (AC-017); 404 when no such user exists. Each photo's
+         *     `can_delete` is True only when `viewer` is this same user, the owner, viewing their
+         *     own grid (AC-018, TC-054).
          */
         get: operations["get_user_photos_users__username__photos_get"];
         put?: never;

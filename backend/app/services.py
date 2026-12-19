@@ -269,6 +269,14 @@ def get_user_by_username_or_404(db: DbSession, username: str) -> User:
     return user
 
 
+def is_own_profile(viewer: User | None, target: User) -> bool:
+    """True only when `viewer` is signed in and is this same `target` user (AC-018):
+    the edit-profile and delete-photo controls, both on the public profile and on each
+    photo in the grid, show up only for the owner (TC-065), never for another signed-in
+    user (TC-066) or an anonymous one."""
+    return viewer is not None and viewer.id == target.id
+
+
 def followers_count(db: DbSession, user_id: str) -> int:
     """How many users follow `user_id` (AC-016)."""
     return (
