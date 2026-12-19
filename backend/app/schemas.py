@@ -136,9 +136,9 @@ class ErrorResponse(ApiModel):
     message: str
 
 
-BIO_MAX_LENGTH = 150
+BIO_MAX_LENGTH = 1000
 """The longest bio PATCH /me/profile accepts (AC-014); longer is a 422 whose message
-states this limit (TC-045)."""
+states this limit (TC-044)."""
 
 
 class ProfileUpdateRequest(ApiModel):

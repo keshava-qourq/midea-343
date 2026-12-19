@@ -9,7 +9,14 @@ from PIL import Image
 
 from app.errors import ApiException
 from app.models import User
-from app.services import MAX_AVATAR_BYTES, avatar_url, validate_avatar_upload
+from app.services import (
+    DEFAULT_AVATAR_URL,
+    MAX_AVATAR_BYTES,
+    avatar_url,
+    default_avatar_bytes,
+    public_avatar_url,
+    validate_avatar_upload,
+)
 
 
 def _jpeg_bytes(*, size: tuple[int, int] = (200, 200)) -> bytes:
@@ -79,3 +86,25 @@ def test_ac015_avatar_url_is_none_when_no_avatar_has_ever_been_uploaded() -> Non
 def test_ac013_avatar_url_points_at_the_stored_avatar_once_uploaded() -> None:
     user = _user(username="alice123", avatar_key="avatars/alice.jpg")
     assert avatar_url(user) == "/users/alice123/avatar/image"
+
+
+def test_ac015_public_avatar_url_falls_back_to_the_default_placeholder() -> None:
+    """A public profile for a user who has never set an avatar shows the default
+    placeholder, not an empty value (AC-015, TC-046)."""
+    user = _user(username="noah77", avatar_key=None)
+    assert public_avatar_url(user) == DEFAULT_AVATAR_URL
+
+
+def test_ac015_public_avatar_url_prefers_the_uploaded_avatar_once_set() -> None:
+    user = _user(username="mia123", avatar_key="avatars/mia.jpg")
+    assert public_avatar_url(user) == avatar_url(user)
+    assert public_avatar_url(user) != DEFAULT_AVATAR_URL
+
+
+def test_ac015_default_avatar_bytes_is_a_valid_image() -> None:
+    """DEFAULT_AVATAR_URL is served by its own route (app/routers/profile.py); the
+    bytes it serves must be a real, openable image (AC-015)."""
+    data = default_avatar_bytes()
+    with Image.open(BytesIO(data)) as image:
+        image.verify()
+    assert default_avatar_bytes() == data

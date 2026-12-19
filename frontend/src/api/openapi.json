@@ -1255,7 +1255,7 @@
         "properties": {
           "bio": {
             "type": "string",
-            "maxLength": 150,
+            "maxLength": 1000,
             "title": "Bio"
           }
         },

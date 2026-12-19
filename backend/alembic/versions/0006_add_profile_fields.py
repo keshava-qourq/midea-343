@@ -23,7 +23,7 @@ depends_on: str | None = None
 def upgrade() -> None:
     op.add_column(
         "users",
-        sa.Column("bio", sa.String(150), nullable=False, server_default=""),
+        sa.Column("bio", sa.String(1000), nullable=False, server_default=""),
     )
     op.add_column("users", sa.Column("avatar_key", sa.String(255), nullable=True))
     op.add_column("users", sa.Column("avatar_content_type", sa.String(50), nullable=True))

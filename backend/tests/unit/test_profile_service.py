@@ -3,7 +3,15 @@
 import pytest
 from pydantic import ValidationError
 
+from app.models import BIO_COLUMN_LENGTH
 from app.schemas import BIO_MAX_LENGTH, ProfileUpdateRequest
+
+
+def test_ac014_the_length_limit_is_1000_characters() -> None:
+    """The acceptance criterion's data (TC-044) names a 1,000-character limit; the
+    column it is stored in must hold at least that many."""
+    assert BIO_MAX_LENGTH == 1000
+    assert BIO_COLUMN_LENGTH >= BIO_MAX_LENGTH
 
 
 def test_ac014_accepts_a_bio_within_the_length_limit() -> None:

@@ -20,7 +20,13 @@ from app.database import get_db
 from app.errors import INVALID_AVATAR_FILE
 from app.models import User
 from app.schemas import ErrorResponse, ProfileResponse, ProfileUpdateRequest
-from app.services import avatar_url, load_photo_object, store_photo_object, validate_avatar_upload
+from app.services import (
+    avatar_url,
+    default_avatar_bytes,
+    load_photo_object,
+    store_photo_object,
+    validate_avatar_upload,
+)
 
 router = APIRouter(tags=["Profile"])
 
@@ -97,3 +103,11 @@ def get_avatar_image(username: str, db: Annotated[DbSession, Depends(get_db)]) -
         content=load_photo_object(target.avatar_key),
         media_type=target.avatar_content_type or "image/jpeg",
     )
+
+
+@router.get("/static/avatars/default-placeholder.png", include_in_schema=False)
+def get_default_avatar_image() -> Response:
+    """The default placeholder avatar shown in place of `avatar_url` when a user has
+    never uploaded one (AC-015, AC-017, TC-047), served the same way an uploaded
+    avatar is: no Authorization header required."""
+    return Response(content=default_avatar_bytes(), media_type="image/png")

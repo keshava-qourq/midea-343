@@ -6,6 +6,7 @@ what the running deployment can actually reach.
 """
 
 import base64
+import functools
 import os
 import tempfile
 import threading
@@ -162,6 +163,17 @@ def avatar_url(user: User) -> str | None:
 DEFAULT_AVATAR_URL = "/static/avatars/default-placeholder.png"
 """Shown on a public profile in place of `avatar_url` when the user has never set an
 avatar (AC-015, AC-017, TC-047)."""
+
+
+@functools.lru_cache(maxsize=1)
+def default_avatar_bytes() -> bytes:
+    """The placeholder image served at DEFAULT_AVATAR_URL (AC-015): generated once, in
+    memory, so a browser's `<img>` tag can open it the same way it opens an uploaded
+    avatar, with no Authorization header."""
+    image = Image.new("RGB", (240, 240), color=(200, 200, 200))
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
 
 
 def public_avatar_url(user: User) -> str:
