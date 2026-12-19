@@ -7,199 +7,155 @@
 
 ### ARCH-OVERVIEW · approved · source: architecture:summary
 
-Architecture v1, approved. A React SPA talks to a FastAPI REST API over HTTPS with opaque bearer-token sessions; PostgreSQL is system of record; S3 holds media; a Redis-backed worker handles async image processing and notifications; SendGrid sends the one transactional email. Sized for hundreds to low thousands of users.
+A lightweight Instagram-style web app: a React SPA talks to a FastAPI REST API over HTTPS using bearer-token sessions; PostgreSQL holds structured data; S3 stores photos/avatars/thumbnails; a Redis-backed worker handles thumbnails, EXIF stripping and notification fan-out; SendGrid sends the password-reset email.
 
-Style: SPA + REST API, server-side opaque sessions (not JWT). Data: PostgreSQL 16 for all structured data (users, follows, photos, likes, comments, notifications, reports, sessions, reset tokens). Media: S3 for originals/avatars/thumbnails. Async: Redis queue + RQ worker decouples upload processing (thumbnailing, EXIF stripping) and notification fan-out from the request path. Email: SendGrid, password reset only. Moderation: manually-designated admins get a queue to review reports, remove content, and ban users. Status: approved, version 1.
+A lightweight Instagram-style responsive web app: a React 19 single-page frontend on its own origin talks to a FastAPI 0.115 REST API over HTTPS using opaque bearer-token server-side sessions. PostgreSQL 16 holds all structured data (users, follows, photos, likes, comments, notifications, reports, sessions, reset tokens). Uploaded photos and avatars live in Amazon S3; a Redis-backed background worker generates thumbnails, strips EXIF location metadata, and fans out in-app notifications so users never wait. SendGrid sends the single transactional email (password reset). Admins designated manually get a moderation queue to review reports, remove content, and ban users. Sized for hundreds to low thousands of users.
 
-**Related:** US-001, US-002, US-003, US-004, US-005, US-006, US-007, US-008, US-009, US-010, US-011, US-012, US-013, US-014, US-015, US-016, US-017
+**Related:** REQ-TECH-STACK, REQ-SERVICES, REQ-SCOPE
 
 ### ARCH-COMP-SPA · approved · source: architecture:component:spa
 
-React 19 single-page app on its own origin covers auth, profiles, upload with progress, infinite-scroll feed, likes/comments, search, explore, notifications, and admin moderation screens.
+React 19 single-page app delivering the entire responsive UI: auth, profiles, upload, feed, likes/comments, search, explore, notifications, and admin moderation screens.
 
-Responsive SPA built with Vite. Stores the opaque session token client-side and sends it as `Authorization: Bearer <token>` on every API call. Owns: auth flows (signup/login/logout/password reset), profile view/edit, upload with progress indicator, feed infinite scroll, likes/comments, search, explore, notifications panel, admin moderation screens.
+Responsive single-page UI: auth flows, profiles, upload with progress indicator, feed with infinite scroll, likes/comments, search, explore, notifications panel, admin moderation screens. Stores the opaque session token and sends it as Authorization: Bearer on every call.
 
-**Related:** US-001, US-002, US-003, US-004, US-005, US-009, US-010, US-011, US-012, US-013, US-014, US-015, US-017
+**Related:** REQ-FEAT-SIGNIN, REQ-FEAT-PROFILES, REQ-FEAT-PHOTOS, REQ-FEAT-FOLLOW-FEED, REQ-FEAT-LIKES-COMMENTS, REQ-FEAT-DISCOVERY, REQ-FEAT-NOTIFICATIONS, REQ-FEAT-MODERATION
 
 ### ARCH-COMP-API · approved · source: architecture:component:api
 
-FastAPI 0.115 REST backend is the single entry point for accounts, follows, feed, social actions, search, moderation and bans; it enforces auth/admin checks and writes to PostgreSQL and S3.
+FastAPI backend serving all REST endpoints, enforcing auth/admin checks, and writing to PostgreSQL, S3, and the job queue.
 
-Typed request/response models for the full surface: accounts, sessions, profiles, photo upload hand-off, follows, feed, likes, comments, search, explore, notifications, reports, moderation and bans. Validates input, enforces authentication and admin role, writes to PostgreSQL and S3, and enqueues background jobs rather than doing image work inline.
+REST API for accounts, sessions, profiles, photo upload hand-off, follows, feed, likes, comments, search, explore, notifications, reports, moderation and bans. Validates input, enforces auth and admin role, writes to PostgreSQL and S3, and enqueues background jobs.
 
-**Related:** US-001, US-002, US-003, US-004, US-005, US-006, US-007, US-008, US-009, US-010, US-011, US-012, US-013, US-014, US-015, US-016, US-017
+**Related:** REQ-FEAT-SIGNIN, REQ-FEAT-PROFILES, REQ-FEAT-PHOTOS, REQ-FEAT-FOLLOW-FEED, REQ-FEAT-LIKES-COMMENTS, REQ-FEAT-DISCOVERY, REQ-FEAT-NOTIFICATIONS, REQ-FEAT-MODERATION
 
 ### ARCH-COMP-WORKER · approved · source: architecture:component:worker
 
-A Python RQ background worker consumes Redis jobs to generate thumbnails, strip EXIF location data, upload derived images to S3, and fan out in-app notifications for follows, likes and comments.
+Python RQ background worker (same FastAPI codebase) that generates thumbnails, strips EXIF location data, and fans out notifications.
 
-Runs the same codebase/container image as the API with a different entrypoint. Keeps the upload request fast by doing thumbnailing/EXIF stripping/S3 upload and notification creation asynchronously so users never wait on these steps.
+Consumes Redis jobs: generate resized thumbnails, strip EXIF location metadata, upload derived images to S3, and fan out in-app notifications for follows, likes and comments.
 
-**Related:** US-005, US-007, US-010, US-011, US-014
+**Related:** REQ-FEAT-PHOTOS, REQ-FEAT-NOTIFICATIONS, NFR-007, NFR-008
 
 ### ARCH-COMP-DB · approved · source: architecture:component:db
 
-PostgreSQL 16 is the system of record for all structured and relational data, including username/name search via in-database indexes, and keeps like/comment/follower counts accurate.
+PostgreSQL 16 is the system of record for all structured/relational data and supports username/name search.
 
-Holds users, sessions, password_reset_tokens, photos, follows, likes, comments, notifications, reports. Trigram/citext indexes support username and display-name search directly in the database, so no separate search engine was added.
+System of record for all structured and relational data and for username/name search; keeps like/comment/follower counts accurate.
+
+**Related:** REQ-FEAT-SIGNIN, REQ-FEAT-PROFILES, REQ-FEAT-PHOTOS, REQ-FEAT-FOLLOW-FEED, REQ-FEAT-LIKES-COMMENTS, REQ-FEAT-DISCOVERY, REQ-FEAT-NOTIFICATIONS, REQ-FEAT-MODERATION
 
 ### ARCH-COMP-S3 · approved · source: architecture:component:s3
 
-Amazon S3 is durable object storage for original photos, avatars, and worker-generated thumbnails, serving the public feed and explore page.
+Amazon S3 stores originals, avatars, and generated thumbnails, served to the public feed and explore page.
 
-Originals are written synchronously by the API on upload; thumbnails are written asynchronously by the worker; avatars are written synchronously via POST /me/avatar.
+Durable object storage for original photos, avatars and generated thumbnails, served fast to the public feed and explore page.
 
-**Related:** US-004, US-005, US-006
+**Related:** REQ-SERVICES, REQ-FEAT-PHOTOS, REQ-FEAT-PROFILES
 
 ### ARCH-COMP-QUEUE · approved · source: architecture:component:queue
 
-Redis 7 is the message queue decoupling upload/notification work from the request path.
+Redis 7 queue decoupling upload and notification processing from the request path.
 
-Deployed as redis:7-alpine (or ElastiCache for dev). Carries jobs for thumbnail generation, EXIF stripping, and notification fan-out from the API to the worker.
+Message queue decoupling upload/notification work from the request path.
 
-**Related:** US-005, US-007, US-010, US-011, US-014
+**Related:** REQ-SERVICES, NFR-008
 
 ### ARCH-COMP-EMAIL · approved · source: architecture:component:email
 
-SendGrid delivers the single transactional email in the system: the password-reset link.
+SendGrid delivers the single transactional email: the password-reset link.
 
-Used only by POST /auth/password-reset/request to send a single-use, time-limited reset link when the submitted email is registered.
+Transactional email delivery for the password-reset link only.
 
-**Related:** US-015
+**Related:** REQ-SERVICES, REQ-FEAT-SIGNIN, NFR-004, NFR-005
 
-### ARCH-PATH-UPLOAD · approved · source: architecture:critical_path:upload
+### ARCH-PATH-UPLOAD · approved · source: architecture:critical-path:photo-upload
 
-Photo upload is async: the API validates type/size, stores the original in S3, creates a 'processing' photo row, enqueues a job, and returns immediately; the worker then generates a thumbnail, strips EXIF location data, and marks the photo ready.
+Photo upload is synchronous for validation/storage, then async for thumbnailing and EXIF stripping so users don't wait.
 
-Flow: user uploads JPG/PNG ≤5MB with caption → API validates format/size → original stored in S3 → photo row created in 'processing' state → job enqueued → API returns immediately → worker creates thumbnail, strips EXIF GPS data, uploads thumbnail, flips status to ready → photo appears in grid and feed.
+User uploads a JPG/PNG up to 5MB with a caption. The API validates type and size, stores the original in S3, creates a photo row in 'processing' state, enqueues a job, and returns immediately; the worker makes a thumbnail, strips EXIF location data, uploads the thumbnail, and marks the photo ready so it appears in grid and feed.
 
-**Related:** US-005
+**Related:** REQ-FEAT-PHOTOS, NFR-007, NFR-008, NFR-009
 
-### ARCH-PATH-AUTH · approved · source: architecture:critical_path:login
+### ARCH-PATH-LOGIN · approved · source: architecture:critical-path:login
 
-Login verifies bcrypt password hash and active (non-banned) status, then creates a server-side session and returns an opaque bearer token; every subsequent request resolves the token to a session and checks expiry/ban state before authorizing.
+Login verifies a bcrypt hash and account status, then issues an opaque bearer token resolved to a session on each request.
 
-Login: API verifies bcrypt hash + account active/not-banned → creates session row → returns opaque token in response body. Per-request: SPA sends token as Authorization: Bearer → API resolves token to session, checks expiry and ban state, then authorizes. Ban enforcement (US-017) revokes this access path by deleting active sessions.
+User logs in with email and password; the API verifies the bcrypt hash and that the account is active (not banned), creates a server-side session row, and returns an opaque token in the response body. The SPA stores it and sends it as a bearer token; each request resolves the token to a session, checks expiry and ban state, then authorizes.
 
-**Related:** US-002, US-017
+**Related:** REQ-FEAT-SIGNIN, NFR-002, NFR-003, NFR-004
 
-### ARCH-PATH-LIKE · approved · source: architecture:critical_path:like
+### ARCH-PATH-LIKE · approved · source: architecture:critical-path:like-notification
 
-Liking a photo is idempotent per user via a unique (user, photo) constraint; the count reflects distinct likes, and a background job notifies the photo owner unless the actor is the owner.
+Likes are enforced unique per user/photo at the database level; notification creation happens asynchronously via the worker.
 
-POST /photos/{id}/like toggles the like. Unique constraint on (user_id, photo_id) in the likes table enforces one like per user. A notification job is enqueued on new like and the worker creates an in-app notification for the owner, skipped if actor == owner.
+User likes a photo. A unique (user, photo) constraint keeps one like per user; the count reflects distinct likes. A notification job is enqueued and the worker creates an in-app notification for the photo owner unless the actor is the owner.
 
-**Related:** US-010, US-014
+**Related:** REQ-FEAT-LIKES-COMMENTS, REQ-FEAT-NOTIFICATIONS, NFR-008
 
-### ARCH-PATH-MODERATION · approved · source: architecture:critical_path:moderation
+### ARCH-PATH-ADMIN · approved · source: architecture:critical-path:admin-moderation
 
-Admins review the moderation queue and can remove reported content (hides it everywhere, resolves the report) or ban a user (ends active sessions, blocks login, hides their content from public views).
+Admin moderation removes content globally and resolves its report; banning ends sessions and hides content immediately.
 
-Removal: content hidden from all views (grid, feed, explore, photo detail), associated report(s) resolved. Ban: deletes the user's active sessions, blocks future login attempts, hides their content from public views. Both actions are admin-only.
+An admin reviews the moderation queue and removes a reported item or bans a user. Removal hides content everywhere and resolves reports; a ban deletes the user's active sessions, blocks future login, and hides their content from public views.
 
-**Related:** US-016, US-017
+**Related:** REQ-FEAT-MODERATION, NFR-006, NFR-003
 
 ### ARCH-DATA-MODEL · approved · source: architecture:entities
 
-Nine PostgreSQL tables model accounts, sessions, media, the social graph, and moderation.
+Nine PostgreSQL entities model accounts, sessions, photos, the social graph, engagement, notifications, and moderation.
 
-users(id, email, username, display_name, password_hash, bio, avatar_s3_key, is_admin, is_banned, created_at); sessions(token, user_id, created_at, expires_at, last_seen_at); password_reset_tokens(token_hash, user_id, expires_at, used_at, created_at); photos(id, owner_id, caption, original_s3_key, thumbnail_s3_key, status, is_removed, like_count, comment_count, created_at); follows(follower_id, followee_id, created_at); likes(user_id, photo_id, created_at); comments(id, photo_id, author_id, body, is_removed, created_at); notifications(id, recipient_id, actor_id, type, photo_id, comment_id, is_read, created_at); reports(id, reporter_id, target_type, photo_id, comment_id, reason, status, created_at).
+- users: id, email, username, display_name, password_hash, bio, avatar_s3_key, is_admin, is_banned, created_at
+- sessions: token, user_id, created_at, expires_at, last_seen_at
+- password_reset_tokens: token_hash, user_id, expires_at, used_at, created_at
+- photos: id, owner_id, caption, original_s3_key, thumbnail_s3_key, status, is_removed, like_count, comment_count, created_at
+- follows: follower_id, followee_id, created_at
+- likes: user_id, photo_id, created_at
+- comments: id, photo_id, author_id, body, is_removed, created_at
+- notifications: id, recipient_id, actor_id, type, photo_id, comment_id, is_read, created_at
+- reports: id, reporter_id, target_type, photo_id, comment_id, reason, status, created_at
 
-### ARCH-API-AUTH · approved · source: architecture:endpoints:auth
+**Related:** REQ-FEAT-SIGNIN, REQ-FEAT-PROFILES, REQ-FEAT-PHOTOS, REQ-FEAT-FOLLOW-FEED, REQ-FEAT-LIKES-COMMENTS, REQ-FEAT-NOTIFICATIONS, REQ-FEAT-MODERATION
 
-Auth endpoints cover signup, login, logout, and password reset request/confirm.
+### ARCH-API-SURFACE · approved · source: architecture:endpoints
 
-POST /auth/signup — creates account, signs user in, rejects taken username/email, blank fields, invalid email. POST /auth/login — generic error on bad credentials, refuses banned users, returns opaque token. POST /auth/logout — revokes the current session server-side. POST /auth/password-reset/request — always returns the same confirmation regardless of whether the email exists; sends single-use time-limited link via SendGrid when registered. POST /auth/password-reset/confirm — sets new password via valid/unexpired/unused token, invalidates it, rejects expired/used tokens.
+REST surface covering auth, profile, photos, social graph, discovery, notifications, reporting, and admin moderation.
 
-**Related:** US-001, US-002, US-003, US-015
+Auth: POST /auth/signup, POST /auth/login, POST /auth/logout, POST /auth/password-reset/request, POST /auth/password-reset/confirm.
+Profile: GET /me, PATCH /me/profile, POST /me/avatar, GET /users/{username}, GET /users/{username}/photos.
+Discovery: GET /search/users, GET /explore.
+Photos: POST /photos, GET /photos/{id}, DELETE /photos/{id}.
+Feed & social: GET /feed, POST /users/{username}/follow, DELETE /users/{username}/follow.
+Engagement: POST /photos/{id}/like, GET /photos/{id}/comments, POST /photos/{id}/comments, DELETE /comments/{id}.
+Notifications: GET /notifications.
+Moderation: POST /reports, GET /admin/moderation/queue, POST /admin/moderation/{report_id}/remove, POST /admin/users/{id}/ban. Each endpoint's validation/authorization behaviour matches its corresponding functional requirement (see requirements section).
 
-### ARCH-API-PROFILE · approved · source: architecture:endpoints:profile
+**Related:** REQ-FEAT-SIGNIN, REQ-FEAT-PROFILES, REQ-FEAT-PHOTOS, REQ-FEAT-FOLLOW-FEED, REQ-FEAT-LIKES-COMMENTS, REQ-FEAT-DISCOVERY, REQ-FEAT-NOTIFICATIONS, REQ-FEAT-MODERATION
 
-Profile endpoints expose the signed-in user's own profile plus public profile and photo-grid views.
+### ARCH-DEPLOY-TOPOLOGY · approved · source: architecture:deployment-nodes
 
-GET /me — signed-in user's profile. PATCH /me/profile — update bio, rejects over length limit. POST /me/avatar — upload JPG/PNG avatar to S3. GET /users/{username} — public profile: avatar, bio, follower/following counts, own-profile edit/delete flags. GET /users/{username}/photos — paginated photo grid, newest first, empty-state when none.
+All-AWS deployment: static SPA via S3/CloudFront, API and worker on ECS Fargate/EC2 behind an ALB, RDS PostgreSQL, Redis, S3 bucket, plus SendGrid as external SaaS.
 
-**Related:** US-004
+- Web SPA Host: Static site hosting (S3 + CloudFront) for the React bundle (Vite build)
+- API Service: FastAPI on AWS (ECS Fargate or single EC2) behind an ALB, Python 3.12 / Uvicorn
+- Worker Service: RQ worker process on AWS (same container image, different entrypoint), Python 3.12
+- PostgreSQL: Amazon RDS for PostgreSQL 16
+- Redis: redis:7-alpine container, or ElastiCache for dev
+- S3 Bucket: Amazon S3 for originals, avatars and thumbnails
+- SendGrid: transactional email API, SaaS
 
-### ARCH-API-PHOTOS · approved · source: architecture:endpoints:photos
+**Related:** REQ-TECH-STACK, REQ-SERVICES, NFR-001
 
-Photo endpoints handle upload, retrieval, and owner-only deletion.
+### ARCH-TECH-DECISIONS · approved · source: architecture:technology-decisions
 
-POST /photos — JPG/PNG ≤5MB with caption; stores original in S3, returns processing status, enqueues thumbnail/EXIF job; rejects wrong format or oversize. GET /photos/{id} — full-size photo with caption, likes, comments; 404 when removed or owner banned. DELETE /photos/{id} — owner-only; removes thumbnail, likes, comments from all views; forbidden for non-owners.
+Architecture confirms the product-owner-approved stack (React, FastAPI, PostgreSQL, AWS) against named alternatives, with architecture-specific rationale.
 
-**Related:** US-005, US-006
+- Frontend: React 19 (alternatives considered: Vue, Svelte) - built as a Vite SPA on its own origin; drives infinite feed, instant like/comment updates, upload-progress UI, notifications panel and admin screens; stores the opaque session token for bearer auth.
+- Backend: FastAPI 0.115 (alternatives considered: Django REST Framework, Flask) - typed request/response models give a clean app-to-server contract for accounts, follows, likes, comments, feed and moderation; pairs naturally with the Redis-backed image-processing step.
+- Database: PostgreSQL 16 (alternatives considered: MySQL, MongoDB) - models the relational graph (users, follows, likes, comments, reports) and keeps counts accurate; trigram/citext indexes cover username and name search in-database, so no separate search engine is added.
+- Cloud: AWS (alternatives considered: Google Cloud, Azure) - S3 stores originals, avatars and public thumbnails; RDS hosts PostgreSQL; ECS/EC2 runs the API and worker, one account, one bill.
 
-### ARCH-API-SOCIAL · approved · source: architecture:endpoints:social
-
-Social-graph and engagement endpoints cover follow/unfollow, like toggling, and comment list/add/delete.
-
-POST/DELETE /users/{username}/follow — instant follow/unfollow, no approval step, unfollow removes their photos from the feed. POST /photos/{id}/like — idempotent single-like toggle per user, notifies owner on new like. GET/POST /photos/{id}/comments — list comments with author username; add comment within length limit, rejects empty/too-long, notifies owner. DELETE /comments/{id} — allowed for comment author or photo owner.
-
-**Related:** US-007, US-008, US-010, US-011
-
-### ARCH-API-FEED-DISCOVERY · approved · source: architecture:endpoints:feed_discovery
-
-Feed, explore, and search endpoints drive discovery of photos and users.
-
-GET /feed — photos from followed users, newest first, empty-state prompt when nothing to show. GET /explore — recent public photos from all users, excluding removed photos and banned owners. GET /search/users — search by username or display name, returns avatar + username, no-results message when empty.
-
-**Related:** US-009, US-012, US-013
-
-### ARCH-API-NOTIF-REPORTS · approved · source: architecture:endpoints:notifications_reports
-
-Notifications and reporting endpoints let users see activity and flag content.
-
-GET /notifications — list newest first, marks them read. POST /reports — report a photo or comment not created by the reporter; duplicate report returns an already-reported response.
-
-**Related:** US-014, US-016
-
-### ARCH-API-ADMIN · approved · source: architecture:endpoints:admin
-
-Admin-only endpoints cover the moderation queue, content removal, and user bans.
-
-GET /admin/moderation/queue — reported items with reason and reporter count, denied for non-admins. POST /admin/moderation/{report_id}/remove — removes reported content everywhere, resolves the report. POST /admin/users/{id}/ban — bans a user, ends active sessions, blocks login, hides their content from public views.
-
-**Related:** US-017
-
-### ARCH-DEPLOY-TOPOLOGY · approved · source: architecture:deployment_nodes
-
-All-AWS deployment: static SPA via S3+CloudFront, API on ECS Fargate or EC2 behind an ALB, a worker process on the same image, managed Postgres and Redis, S3 for media, and SendGrid as external SaaS.
-
-Web SPA Host: S3 + CloudFront static hosting for the Vite build. API Service: FastAPI on AWS (ECS Fargate or single EC2) behind an ALB, Python 3.12/Uvicorn. Worker Service: RQ worker process, same container image with a different entrypoint, Python 3.12. PostgreSQL: Amazon RDS for PostgreSQL 16. Redis: redis:7-alpine container, or ElastiCache for dev. S3 Bucket: originals, avatars, thumbnails. SendGrid: external transactional email SaaS.
-
-**Related:** ARCH-COMP-SPA, ARCH-COMP-API, ARCH-COMP-WORKER, ARCH-COMP-DB, ARCH-COMP-QUEUE, ARCH-COMP-S3, ARCH-COMP-EMAIL
-
-### ARCH-TECH-FRONTEND · approved · source: architecture:technology_decision:frontend
-
-React 19 was chosen over Vue and Svelte as the frontend stack.
-
-Approved. Built as a Vite SPA on its own origin. Chosen to drive the infinite feed, instant like/comment updates, upload-progress UI, notifications panel and admin screens, and to store the opaque session token for bearer auth. Alternatives considered: Vue, Svelte.
-
-**Related:** ARCH-COMP-SPA
-
-### ARCH-TECH-BACKEND · approved · source: architecture:technology_decision:backend
-
-FastAPI 0.115 was chosen over Django REST Framework and Flask as the backend framework.
-
-Approved. Typed request/response models give a clean app-to-server contract for accounts, follows, likes, comments, feed and moderation, and it pairs naturally with the Redis-backed image-processing step. Alternatives considered: Django REST Framework, Flask.
-
-**Related:** ARCH-COMP-API
-
-### ARCH-TECH-DATABASE · approved · source: architecture:technology_decision:database
-
-PostgreSQL 16 was chosen over MySQL and MongoDB as the database.
-
-Approved. Models the relational graph (users, follows, likes, comments, reports) and keeps counts accurate; trigram/citext indexes cover username and name search in-database, so no separate search engine is added. Alternatives considered: MySQL, MongoDB.
-
-**Related:** ARCH-COMP-DB
-
-### ARCH-TECH-CLOUD · approved · source: architecture:technology_decision:cloud
-
-AWS was chosen over Google Cloud and Azure as the cloud provider.
-
-Approved. S3 stores originals, avatars and public thumbnails; RDS hosts PostgreSQL; ECS/EC2 runs the API and worker — one account, one bill. Alternatives considered: Google Cloud, Azure.
-
-**Related:** ARCH-DEPLOY-TOPOLOGY
+**Related:** REQ-TECH-STACK
 <!-- sdlc:auto:end narrative -->
 
 <!-- sdlc:auto:start building-blocks -->

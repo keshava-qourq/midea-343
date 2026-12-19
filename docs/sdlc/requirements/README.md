@@ -5,148 +5,147 @@
 <!-- sdlc:auto:start narrative -->
 ## Summary
 
-### REQ-STACK · approved · source: requirements:technology_stack
+### REQ-TECH-STACK · approved · source: requirements:technology stack
 
-Technology stack approved by the product owner: FastAPI backend, AWS cloud, PostgreSQL 16 database, React 19 frontend.
+Approved technology stack for the MVP: FastAPI backend, AWS cloud, PostgreSQL database, React frontend, chosen for fast small-team delivery of a lightweight, image-heavy social app.
 
-- Backend: FastAPI 0.115 -- straightforward web-app logic (users, follows, likes, comments, feed queries, moderation, handing photos to storage); fast to write/run, clear request/response contracts, pairs well with background image processing; good fit for a small team shipping an MVP fast.
-- Cloud: AWS -- S3 for reliable object storage with public thumbnail delivery; same provider hosts app server and database, keeping everything in one account/bill.
-- Database: PostgreSQL 16 -- models relational data cleanly (users, follows, likes, comments, reports/reviewers), keeps counts accurate, handles username/name search at this scale without a separate search system.
-- Frontend: React 19 -- built for an image-heavy, interactive SPA (infinite feed, instant like/comment updates, notifications panel, upload flow); widest developer/component availability for fast launch.
+- Backend: FastAPI 0.115 - straightforward web-app logic (users, follows, likes, comments, feed, moderation) with a clear API contract; pairs naturally with background image processing; fast for a small team to ship an MVP.
+- Cloud: AWS - S3 gives reliable object storage with public thumbnail delivery; same provider hosts app server and database, one account/one bill.
+- Database: PostgreSQL 16 - models relational data (users, follows, likes, comments, reports) cleanly, keeps counts accurate, and handles username/name search at this scale without a separate search system.
+- Frontend: React 19 - built for a lively, image-heavy SPA (infinite feed, instant like/comment updates, notifications panel, upload flow); most widely used option, so most developers/components available for fast launch.
 
 ### REQ-SERVICES · approved · source: requirements:services
 
-Three runtime services approved: Amazon S3 for file storage, SendGrid for transactional email, and a Redis queue for background processing.
+Three external runtime services approved: Amazon S3 for photo/avatar/thumbnail storage, SendGrid for the single transactional email (password reset), and Redis as a background job queue.
 
-- File storage: Amazon S3 (saas; env AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION, S3_BUCKET) -- durable storage for uploaded photos and generated thumbnails, served fast to a public feed, kept out of the database.
-- Email: SendGrid (saas; env SENDGRID_API_KEY) -- sends only the password-reset link; a transactional provider with an API key covers this without running a mail server.
-- Queue: Redis as a queue (container redis:7-alpine; env REDIS_URL) -- runs thumbnail generation and EXIF-stripping just after upload, and fans out follow/like/comment notifications in the background, without the user waiting.
-All required API keys/env vars: AWS_ACCESS_KEY_ID, AWS_REGION, AWS_SECRET_ACCESS_KEY, REDIS_URL, S3_BUCKET, SENDGRID_API_KEY.
+- File storage: Amazon S3 (SaaS; env AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION, S3_BUCKET) - durable storage for uploaded photos and generated thumbnails, served fast to a public feed, kept out of the database.
+- Email: SendGrid (SaaS; env SENDGRID_API_KEY) - sends only the password-reset link; a transactional provider with an API key covers this without running a mail server.
+- Queue: Redis as a queue (container redis:7-alpine; env REDIS_URL) - decouples thumbnail generation/EXIF-stripping and notification fan-out (new follower/like/comment) from the request path so users don't wait.
+Required env vars/API keys: AWS_ACCESS_KEY_ID, AWS_REGION, AWS_SECRET_ACCESS_KEY, REDIS_URL, S3_BUCKET, SENDGRID_API_KEY.
 
 ### REQ-SCOPE · approved · source: requirements:scope
 
-Lightweight MVP delivered as a responsive web app only; scope covers core sharing/social/discovery/moderation features and excludes native apps and several advanced social features.
+Scope is a responsive web app only (no native mobile apps), covering core photo-sharing, social graph, discovery, notifications, and moderation; DMs, stories, video, filters, hashtags, and AI moderation are explicitly excluded.
 
 In scope: email/password sign-up with unique username; log in/out; profile with avatar and bio; photo upload with caption (JPG/PNG up to 5MB); personal photo grid; delete own photos; follow/unfollow; home feed newest-first; like photos; comment on photos; explore page of recent public photos; user search by username or name; Amazon S3 storage for photos and avatars.
-Out of scope: native iOS/Android apps (web-only, responsive/mobile-friendly); direct messaging, stories, video posts, photo filters/editing, hashtags, and AI content moderation.
-Delivery scope marked 'lightweight'; requirements version 1.
+Out of scope: native iOS/Android mobile apps (delivered as responsive, mobile-friendly web app only); direct messaging, stories, video posts, photo filters/editing, hashtags, and AI content moderation.
 
-### REQ-FEAT-SIGNIN · approved · source: requirements:feature:Sign-in & accounts
+### REQ-FEAT-SIGNIN · approved · source: requirements:functional:Sign-in & accounts
 
-Covers account creation, login/logout, and self-service password reset by email.
+Covers account creation, authentication, and self-service password reset.
 
-- Sign up with unique username: create an account with email, password, and a username not already taken, then sign the user in; reject with a clear message if email/username is already used, a required field is blank, or email format is invalid.
-- Log in and log out: a registered, active user signs in with email/password and reaches the home feed; wrong credentials show a generic error; logging out ends the session.
-- Reset password by email: request a password-reset email with a time-limited, single-use link, then set a new password via that link; same confirmation shown whether or not the email is registered; expired or already-used links are rejected.
+- Sign up with unique username: new visitor creates an account with email, password, and unique username, then is signed in; rejects with a clear message if email/username already used, a required field is blank, or email format invalid.
+- Log in and log out: registered active user signs in with email/password and reaches home feed; generic error message on wrong credentials; signed-in user can log out to end session.
+- Reset password by email: user requests a password-reset email with a time-limited, single-use link, and sets a new password through it; shows the same confirmation whether or not the email is registered; rejects expired or already-used links.
 
-### REQ-FEAT-PROFILES · approved · source: requirements:feature:Profiles
+### REQ-FEAT-PROFILES · approved · source: requirements:functional:Profiles
 
 Covers editing one's own avatar/bio and viewing any user's public profile and photo grid.
 
-- Edit avatar and bio: upload a JPG/PNG avatar (stored in cloud storage) and save a bio; reject bios over the length limit; show a default placeholder when no avatar is set.
-- View public profile and photo grid: show avatar, bio, follower/following counts, and a newest-first photo thumbnail grid, or an empty-state message with no photos; on one's own profile, also show edit-profile and delete-photo controls.
+- Edit avatar and bio: signed-in user uploads a JPG/PNG avatar (stored in cloud storage) and saves a bio; rejects a bio over the length limit; shows a default placeholder when no avatar is set.
+- View public profile and photo grid: any user's public profile shows avatar, bio, follower/following counts, and a grid of photo thumbnails newest first, or an empty-state message when there are no photos; own profile additionally shows edit and delete-photo controls.
 
-### REQ-FEAT-PHOTOS · approved · source: requirements:feature:Photos
+### REQ-FEAT-PHOTOS · approved · source: requirements:functional:Photos
 
-Covers uploading photos with a caption and deleting one's own photos.
+Covers uploading a photo with a caption and deleting one's own photos.
 
-- Upload a photo with caption: upload a JPG/PNG up to 5MB with a caption; original stored in cloud storage, a resized thumbnail generated, photo then appears on the profile grid; reject wrong-format or oversized files with a message stating allowed formats/size.
-- Delete own photo: delete an uploaded photo after confirmation, removing the photo, thumbnail, likes, and comments from every grid, feed, and explore page; no delete control shown on other users' photos.
+- Upload a photo with caption: signed-in user uploads a JPG/PNG up to 5MB with a caption; original stored in cloud storage, a resized thumbnail generated, photo then appears on profile grid; rejects wrong format or oversize files with a message stating allowed formats and size limit.
+- Delete own photo: signed-in user deletes a photo they uploaded after confirming, removing the photo, thumbnail, likes, and comments from every grid, feed, and explore page; no delete control shown on other users' photos.
 
-### REQ-FEAT-FOLLOW-FEED · approved · source: requirements:feature:Following & home feed
+### REQ-FEAT-FOLLOW-FEED · approved · source: requirements:functional:Following & home feed
 
-Covers following/unfollowing other users and the resulting home feed.
+Covers following/unfollowing other users and the home feed built from that social graph.
 
-- Follow and unfollow users: follow instantly with no approval needed, making that user's photos eligible for the follower's home feed; unfollow removes them again; no follow control shown on one's own profile.
-- View home feed: show photos only from followed users, newest first, each with photo, caption, uploader, and like/comment controls; empty-state message prompts finding people to follow or visiting explore when there is nothing to show.
+- Follow and unfollow users: signed-in user follows another user instantly with no approval, making that user's photos eligible for the follower's home feed, and can unfollow to remove them again; no follow control shown on own profile.
+- View home feed: signed-in user sees a feed of photos only from users they follow, newest first, each with photo, caption, uploader, and like/comment controls; empty-state message prompts finding people to follow or visiting explore when there's nothing to show.
 
-### REQ-FEAT-LIKES-COMMENTS · approved · source: requirements:feature:Likes & comments
+### REQ-FEAT-LIKES-COMMENTS · approved · source: requirements:functional:Likes & comments
 
-Covers liking/unliking photos and posting/deleting comments.
+Covers liking/unliking photos and commenting, with moderation of one's own comments.
 
-- Like and unlike a photo: like a photo to increase its like count and notify the owner; tap again to remove the like; only one like per user counted regardless of repeated taps.
-- Comment on a photo: post a comment within the allowed length, shown with the commenter's username and notifying the photo owner; reject empty or too-long comments with a validation message; the comment author or the photo owner may delete the comment.
+- Like and unlike a photo: signed-in user likes a photo (increasing like count and notifying owner) and can tap again to remove the like; only one like per user is counted no matter how many taps.
+- Comment on a photo: signed-in user posts a comment within the allowed length, shown with their username and notifying the photo owner; rejects empty or too-long comments with a validation message; comment author or photo owner can delete a comment.
 
-### REQ-FEAT-DISCOVERY · approved · source: requirements:feature:Discovery
+### REQ-FEAT-DISCOVERY · approved · source: requirements:functional:Discovery
 
-Covers searching for users and browsing an explore page of recent public photos.
+Covers finding other users by search and browsing recent public photos on an explore page.
 
-- Search users: search by username or display name, see matching users with avatar and username linking to their profile; show a no-results message when nothing matches.
-- Browse the explore page: show recent public photos from all users (not just followed ones), excluding photos removed by their owner or moderation and photos from banned users; open a photo full-size with its caption, likes, and comments.
+- Search users: signed-in user searches by username or display name and sees a list of matching users with avatar and username, each linking to their profile; shows a no-results message when nothing matches.
+- Browse the explore page: signed-in user sees recent public photos from all users (not just those followed), excluding photos removed by their owner or moderation and photos from banned users; can open a photo full-size with its caption, likes, and comments.
 
-### REQ-FEAT-NOTIFICATIONS · approved · source: requirements:feature:Notifications
+### REQ-FEAT-NOTIFICATIONS · approved · source: requirements:functional:Notifications
 
 Covers in-app notifications for follows, likes, and comments.
 
-- Receive and view notifications: create an in-app notification when someone follows a user, likes their photo, or comments on it, identifying the actor and action; no notification for actions on one's own content; notifications list shown newest first and marked read when viewed.
+- Receive and view notifications: an in-app notification is created for a user when someone follows them, likes their photo, or comments on their photo, identifying the actor and action; no notification for actions on one's own content; notifications list shown newest first and marked as read when viewed.
 
-### REQ-FEAT-MODERATION · approved · source: requirements:feature:Moderation & admin
+### REQ-FEAT-MODERATION · approved · source: requirements:functional:Moderation & admin
 
-Covers reporting content, an admin moderation queue, and banning users.
+Covers user reporting of photos/comments and admin-only moderation and banning.
 
-- Report a photo or comment: report a photo or comment not created by the reporter, optionally with a reason; recorded into the admin moderation queue with confirmation; duplicate reports of the same item are told it is already reported.
-- Review and remove reported content: an admin opens a moderation queue showing reported photos/comments with reason and reporter count, and can remove an item so it no longer appears anywhere and its report is resolved; access denied to non-admins.
-- Ban a user: an admin can ban a user, ending their active sessions, preventing sign-in, and hiding their content from public view, with a message on further login attempts; ban action unavailable/denied for non-admins.
+- Report a photo or comment: signed-in user reports a photo or comment they did not create, optionally with a reason, recording it into the admin moderation queue and confirming it; tells the user if they've already reported the same item so no duplicate is created.
+- Review and remove reported content: admin opens a moderation queue showing reported photos/comments with report reason and reporter count, and can remove an item so it no longer appears anywhere, resolving its report; access denied for non-admins.
+- Ban a user: admin can ban a user, ending their active sessions, preventing sign-in, and hiding their content from public view, with a message telling the banned user their account is banned on further login attempts; action unavailable/denied for non-admins.
 
 ### NFR-001 · approved · source: requirements:NFR-001
 
-Scalability: the app is a lightweight MVP sized for hundreds to low thousands of users, not optimized for large-scale traffic.
+Lightweight MVP sized for a small public audience, not optimised for large-scale traffic.
 
-Target: hundreds to low thousands of users. Not optimized for large-scale traffic.
+[scalability] The app is sized for roughly hundreds to low thousands of users rather than large-scale traffic. Target: hundreds to low thousands of users.
 
 ### NFR-002 · approved · source: requirements:NFR-002
 
-Security: passwords are stored only as hashes, never in plain text.
+Passwords are stored only as hashes, never in plain text.
 
-Applies both at account creation and when a password is changed through reset.
+[security] User passwords are stored only as a hash and never in plain text, both when an account is created and when a password is changed through reset.
 
 ### NFR-003 · approved · source: requirements:NFR-003
 
-Security: sessions expire after inactivity and can be explicitly ended.
+Sessions expire after inactivity and can be explicitly ended.
 
-A signed-in session expires after the configured inactivity lifetime and requires signing in again; logging out ends the session; banning a user ends their active sessions and blocks further sign-in.
+[security] A signed-in session expires after the configured inactivity lifetime and requires signing in again; logging out ends the session; banning a user ends their active sessions and blocks further sign-in.
 
 ### NFR-004 · approved · source: requirements:NFR-004
 
-Security/privacy: the app never reveals whether an account exists.
+The app never reveals whether a given account exists.
 
-A failed login shows a generic invalid-credentials message; a password-reset request shows the same confirmation whether or not the email is registered.
+[security] A failed login shows a generic invalid-credentials message, and a password-reset request shows the same confirmation whether or not the email is registered, so the app does not reveal which accounts exist.
 
 ### NFR-005 · approved · source: requirements:NFR-005
 
-Security: password-reset links are time-limited and single-use.
+Password-reset links are time-limited and single-use.
 
-An expired or already-used reset link is rejected and the user is prompted to request a new one.
+[security] Password-reset links are time-limited and can be used only once; an expired or already-used link is rejected and the user is prompted to request a new one.
 
 ### NFR-006 · approved · source: requirements:NFR-006
 
-Security: moderation queue, content removal, and bans are restricted to the admin role.
+Only admins can moderate content or ban users; admin status is granted manually.
 
-Any attempt by a non-admin user is denied. Admins are designated manually; there is no self-service admin signup.
+[security] Only users with the admin role can open the moderation queue, remove reported content, or ban users; any attempt by a non-admin user is denied. Admins are designated manually, with no self-service admin signup.
 
 ### NFR-007 · approved · source: requirements:NFR-007
 
-Privacy: EXIF location metadata is stripped from uploaded photos.
+Uploaded photos have their location metadata stripped.
 
-Stored and displayed images contain no GPS or location data.
+[privacy] EXIF location metadata is removed from uploaded photos so that stored and displayed images contain no GPS or location data.
 
 ### NFR-008 · approved · source: requirements:NFR-008
 
-Performance: thumbnail generation, EXIF stripping, and notification fan-out happen in the background.
+Thumbnailing, EXIF stripping, and notification fan-out happen in the background, not in the request path.
 
-These run just after upload without making the user wait; the photo appears once processing succeeds.
+[performance] Thumbnail generation and EXIF stripping run just after upload without making the user wait, and notification fan-out for new followers, likes, and comments is handled in the background; the photo appears once processing succeeds.
 
 ### NFR-009 · approved · source: requirements:NFR-009
 
-Usability: users see upload progress while a photo is being processed.
+Users see a progress/processing indicator while an upload is being processed.
 
-A progress or processing indicator is shown while the upload is processed; the photo appears once processing succeeds.
+[usability] While a photo upload is still being processed, the user sees a progress or processing indicator, and the photo appears once processing succeeds.
 
 ### NFR-010 · approved · source: requirements:NFR-010
 
-Compatibility: delivered as a single responsive, mobile-friendly web application.
+Delivered as one responsive web app for mobile and desktop browsers, no native apps.
 
-Works on mobile and desktop browsers; there are no native iOS or Android apps.
+[compatibility] The product is delivered as a single responsive, mobile-friendly web application that works on mobile and desktop browsers; there are no native iOS or Android apps.
 <!-- sdlc:auto:end narrative -->
 
 <!-- sdlc:auto:start summary -->
