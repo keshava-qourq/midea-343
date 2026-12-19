@@ -52,10 +52,11 @@ export interface paths {
         put?: never;
         /**
          * Login
-         * @description Check credentials, refuse a banned user and issue a new session token (AC-005,
-         *     AC-006). A wrong password, an unregistered email and a banned user all raise the
-         *     same `INVALID_CREDENTIALS`, so the response never reveals which of those it was
-         *     (NFR-004).
+         * @description Check credentials and issue a new session token (AC-005, AC-006). A wrong
+         *     password and an unregistered email both raise the same `INVALID_CREDENTIALS`, so the
+         *     response never reveals which of those it was (NFR-004); a banned account's correct
+         *     credentials instead raise `ACCOUNT_BANNED`, which states specifically that the
+         *     account is banned (AC-051, TC-146).
          */
         post: operations["login_auth_login_post"];
         delete?: never;
@@ -182,7 +183,9 @@ export interface paths {
         put?: never;
         /**
          * Ban User
-         * @description Ban the user named by `id`, ending every active session of theirs (NFR-003).
+         * @description Ban the user named by `id`, ending every active session of theirs (NFR-003),
+         *     blocking their further sign-in (AC-051) and hiding their content from public views
+         *     (AC-050). Denied to a non-admin caller by `current_admin` (AC-052, NFR-006).
          */
         post: operations["ban_user_admin_users__id__ban_post"];
         delete?: never;
@@ -1350,6 +1353,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description This account has been banned. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1559,6 +1571,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BanUserResponse"];
+                };
+            };
+            /** @description This user does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Validation Error */

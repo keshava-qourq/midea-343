@@ -140,3 +140,12 @@ REPORT_NOT_FOUND = ApiError(
 )
 """Returned by POST /admin/moderation/{report_id}/remove when no such unresolved report
 exists."""
+
+ACCOUNT_BANNED = ApiError(
+    code="ACCOUNT_BANNED",
+    status=403,
+    message="This account has been banned.",
+)
+"""Returned by POST /auth/login when the account's credentials are correct but it has
+been banned (AC-051, TC-146): unlike a wrong password or an unregistered email, this
+tells the caller specifically that their account is banned."""

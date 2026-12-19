@@ -164,4 +164,68 @@ describe("AdminModeration: review the moderation queue and remove content", () =
     ).toBeInTheDocument();
     expect(screen.getByText("Spam or scam")).toBeInTheDocument();
   });
+
+  it("[AC-050] bans a user from the moderation queue and shows the confirmation", async () => {
+    vi.spyOn(api, "GET").mockResolvedValue({
+      data: { items: [makeQueueItem()] },
+      error: undefined,
+      response: new Response(),
+    });
+    const postSpy = vi.spyOn(api, "POST").mockResolvedValue({
+      data: { message: "User banned." },
+      error: undefined,
+      response: new Response(),
+    });
+
+    renderModeration();
+    expect(await screen.findByText("Spam or scam")).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Ban a user"), "user-42");
+    await user.click(screen.getByRole("button", { name: "Ban user" }));
+
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledWith("/admin/users/{id}/ban", {
+        params: { path: { id: "user-42" } },
+      });
+    });
+
+    expect(await screen.findByText("User banned.")).toBeInTheDocument();
+  });
+
+  it("[AC-050] shows the server's error when banning a user fails", async () => {
+    vi.spyOn(api, "GET").mockResolvedValue({
+      data: { items: [makeQueueItem()] },
+      error: undefined,
+      response: new Response(),
+    });
+    vi.spyOn(api, "POST").mockResolvedValue({
+      data: undefined,
+      error: { code: "USER_NOT_FOUND", message: "This user does not exist." },
+      response: new Response(null, { status: 404 }),
+    });
+
+    renderModeration();
+    expect(await screen.findByText("Spam or scam")).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Ban a user"), "user-missing");
+    await user.click(screen.getByRole("button", { name: "Ban user" }));
+
+    expect(await screen.findByText("This user does not exist.")).toBeInTheDocument();
+  });
+
+  it("[AC-052] denies the ban action to a non-admin user along with the rest of the queue", async () => {
+    vi.spyOn(api, "GET").mockResolvedValue({
+      data: undefined,
+      error: { detail: "Admins only." },
+      response: new Response(null, { status: 403 }),
+    });
+
+    renderModeration();
+
+    expect(await screen.findByText("Admins only")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Ban a user")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ban user" })).not.toBeInTheDocument();
+  });
 });

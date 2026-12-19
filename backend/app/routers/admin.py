@@ -10,13 +10,13 @@ everywhere and resolve its report (AC-049).
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session as DbSession
 
 from app.api_model import ApiModel
 from app.auth import current_admin, revoke_all_sessions
 from app.database import get_db
-from app.errors import REPORT_NOT_FOUND
+from app.errors import REPORT_NOT_FOUND, USER_NOT_FOUND, ApiException
 from app.models import User
 from app.schemas import (
     ErrorResponse,
@@ -33,16 +33,24 @@ class BanUserResponse(ApiModel):
     message: str = "User banned."
 
 
-@router.post("/users/{id}/ban", response_model=BanUserResponse)
+@router.post(
+    "/users/{id}/ban",
+    response_model=BanUserResponse,
+    responses={
+        USER_NOT_FOUND.status: {"model": ErrorResponse, "description": USER_NOT_FOUND.message},
+    },
+)
 def ban_user(
     id: str,
     admin: Annotated[User, Depends(current_admin)],
     db: Annotated[DbSession, Depends(get_db)],
 ) -> BanUserResponse:
-    """Ban the user named by `id`, ending every active session of theirs (NFR-003)."""
+    """Ban the user named by `id`, ending every active session of theirs (NFR-003),
+    blocking their further sign-in (AC-051) and hiding their content from public views
+    (AC-050). Denied to a non-admin caller by `current_admin` (AC-052, NFR-006)."""
     user = db.get(User, id)
     if user is None:
-        raise HTTPException(404, "User not found.")
+        raise ApiException(USER_NOT_FOUND)
     user.banned = True
     revoke_all_sessions(db, user)
     db.commit()

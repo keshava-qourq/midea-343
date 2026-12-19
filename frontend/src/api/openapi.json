@@ -90,7 +90,7 @@
           "Auth"
         ],
         "summary": "Login",
-        "description": "Check credentials, refuse a banned user and issue a new session token (AC-005,\nAC-006). A wrong password, an unregistered email and a banned user all raise the\nsame `INVALID_CREDENTIALS`, so the response never reveals which of those it was\n(NFR-004).",
+        "description": "Check credentials and issue a new session token (AC-005, AC-006). A wrong\npassword and an unregistered email both raise the same `INVALID_CREDENTIALS`, so the\nresponse never reveals which of those it was (NFR-004); a banned account's correct\ncredentials instead raise `ACCOUNT_BANNED`, which states specifically that the\naccount is banned (AC-051, TC-146).",
         "operationId": "login_auth_login_post",
         "requestBody": {
           "content": {
@@ -115,6 +115,16 @@
           },
           "401": {
             "description": "Incorrect email or password.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account has been banned.",
             "content": {
               "application/json": {
                 "schema": {
@@ -389,7 +399,7 @@
           "Admin"
         ],
         "summary": "Ban User",
-        "description": "Ban the user named by `id`, ending every active session of theirs (NFR-003).",
+        "description": "Ban the user named by `id`, ending every active session of theirs (NFR-003),\nblocking their further sign-in (AC-051) and hiding their content from public views\n(AC-050). Denied to a non-admin caller by `current_admin` (AC-052, NFR-006).",
         "operationId": "ban_user_admin_users__id__ban_post",
         "security": [
           {
@@ -414,6 +424,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BanUserResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This user does not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }

@@ -7,12 +7,13 @@ import { brand } from "@/lib/brand";
 import { useNavigate } from "@/lib/navigate";
 import { api } from "@/api/client";
 
-const { Button, Badge, Empty } = UI;
+const { Button, Badge, Empty, Input, Label } = UI;
 
-const { AlertCircle, CheckCircle, Trash } = Icons;
+const { AlertCircle, CheckCircle, Trash, X } = Icons;
 
 const QUEUE_FALLBACK_ERROR_MESSAGE = "The moderation queue could not be loaded.";
 const REMOVE_FALLBACK_ERROR_MESSAGE = "This report could not be removed.";
+const BAN_FALLBACK_ERROR_MESSAGE = "This user could not be banned.";
 
 function rgba(hex, a) {
   const h = String(hex).replace("#", "");
@@ -44,6 +45,10 @@ export default function Screen() {
   const [busyId, setBusyId] = React.useState(null);
   const [removeError, setRemoveError] = React.useState({ id: null, message: "" });
   const [notice, setNotice] = React.useState("");
+  const [banUserId, setBanUserId] = React.useState("");
+  const [banBusy, setBanBusy] = React.useState(false);
+  const [banError, setBanError] = React.useState("");
+  const [banNotice, setBanNotice] = React.useState("");
 
   const load = React.useCallback(async () => {
     setState("loading");
@@ -80,6 +85,24 @@ export default function Screen() {
     setConfirmId(null);
     setItems((prev) => prev.filter((it) => it.reportId !== reportId));
     setNotice(data.message ?? "Content removed and report resolved.");
+  };
+
+  const banUser = async (event) => {
+    event.preventDefault();
+    if (!banUserId.trim()) return;
+    setBanBusy(true);
+    setBanError("");
+    setBanNotice("");
+    const { data, error } = await api.POST("/admin/users/{id}/ban", {
+      params: { path: { id: banUserId.trim() } },
+    });
+    setBanBusy(false);
+    if (error) {
+      setBanError(error.message ?? BAN_FALLBACK_ERROR_MESSAGE);
+      return;
+    }
+    setBanNotice(data.message ?? "User banned.");
+    setBanUserId("");
   };
 
   if (state === "denied") {
@@ -123,6 +146,40 @@ export default function Screen() {
           </p>
         </div>
       </header>
+
+      <form onSubmit={banUser} className="mt-4 flex flex-wrap items-end gap-2 p-4" style={card}>
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="ban-user-id">Ban a user</Label>
+          <Input
+            id="ban-user-id"
+            value={banUserId}
+            onChange={(e) => setBanUserId(e.target.value)}
+            placeholder="User ID"
+            disabled={banBusy}
+          />
+        </div>
+        <Button type="submit" variant="danger" disabled={banBusy || !banUserId.trim()}>
+          <X size={14} aria-hidden="true" />
+          {banBusy ? "Banning" : "Ban user"}
+        </Button>
+      </form>
+
+      <div aria-live="polite" className="mt-3">
+        {banNotice ? (
+          <div
+            className="flex items-start gap-2 p-3 text-sm"
+            style={{ ...card, backgroundColor: rgba(accent, 0.07) }}
+          >
+            <CheckCircle size={16} aria-hidden="true" style={{ color: accent, marginTop: 2 }} />
+            <p className="flex-1">{banNotice}</p>
+          </div>
+        ) : null}
+        {banError ? (
+          <p role="alert" className="mt-2 p-3 text-sm" style={{ ...card, color: accent }}>
+            {banError}
+          </p>
+        ) : null}
+      </div>
 
       <div aria-live="polite" className="mt-3">
         {notice ? (
