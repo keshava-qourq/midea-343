@@ -3,6 +3,15 @@
 > Maintained by QuorQ AI SDLC. Text between `sdlc:auto` markers is regenerated; anything outside them is yours and is kept.
 
 <!-- sdlc:auto:start releases -->
+## b771e1e8e04d — 2026-12-19
+
+**Commit:** `b771e1e`
+
+**Delivered:**
+- US-012: Search users by username or name
+- US-013: Browse the explore page
+- US-014: Receive and view in-app notifications
+
 ## fe605993f80a — 2026-12-19
 
 **Commit:** `fe60599`

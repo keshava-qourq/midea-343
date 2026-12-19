@@ -3,11 +3,11 @@
 > Maintained by QuorQ AI SDLC. Text between `sdlc:auto` markers is regenerated; anything outside them is yours and is kept.
 
 <!-- sdlc:auto:start narrative -->
-### DEPLOY-fe605993f80a · approved · source: deployment:fe605993f80a
+### DEPLOY-b771e1e8 · approved · source: deployment:b771e1e8e04d
 
 _2026-12-19_
 
-Deployment of version fe605993f80a is currently live. Frontend and backend URLs are provided for this release.
+Deployment of version b771e1e8e04d is live. Frontend is hosted on AWS Amplify; backend is served via a sslip.io-routed endpoint.
 
-Status: live. Version: fe605993f80a. Frontend URL: https://p0da0b516f875.d3j61xaup4zgrx.amplifyapp.com. Backend URL: https://44-240-62-19.sslip.io/apps/0da0b516f875/. No additional details (deployer, timestamp beyond today's report date, approval process, or rollback plan) were included in the input.
+Status: live. Version: b771e1e8e04d. Frontend URL: https://p0da0b516f875.d3j61xaup4zgrx.amplifyapp.com. Backend URL: https://44-240-62-19.sslip.io/apps/0da0b516f875/. No further details (deployer, approval process, rollback plan, or associated test results) were provided in the input.
 <!-- sdlc:auto:end narrative -->
