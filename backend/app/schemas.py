@@ -7,7 +7,7 @@ so its JSON uses camelCase names (app/api_model.py).
 
 import re
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from app.api_model import ApiModel
 
@@ -106,12 +106,20 @@ class PasswordResetRequestResponse(ApiModel):
 
 class PasswordResetConfirmRequest(ApiModel):
     """Body of POST /auth/password-reset/confirm: the single-use token from the reset
-    link and the new password to set (AC-011, AC-012). A password shorter than 8
-    characters is rejected here, as a standard FastAPI 422 validation error, before any
-    handler runs."""
+    link, the new password to set, and its confirmation (AC-011, AC-012, TC-029). A
+    password shorter than 8 characters, or a `confirm_password` that does not match
+    `new_password`, is rejected here, as a standard FastAPI 422 validation error, before
+    any handler runs."""
 
     token: str = Field(min_length=1)
     new_password: str = Field(min_length=8)
+    confirm_password: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _passwords_match(self) -> "PasswordResetConfirmRequest":
+        if self.new_password != self.confirm_password:
+            raise ValueError("The new password and its confirmation do not match.")
+        return self
 
 
 class PasswordResetConfirmResponse(ApiModel):

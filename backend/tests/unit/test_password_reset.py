@@ -118,7 +118,10 @@ def test_ac011_valid_token_updates_password_as_hash_only_and_invalidates_token(
     session.commit()
 
     new_pw = secrets.token_urlsafe(16)
-    confirm_password_reset(PasswordResetConfirmRequest(token=token, new_password=new_pw), session)
+    confirm_password_reset(
+        PasswordResetConfirmRequest(token=token, new_password=new_pw, confirm_password=new_pw),
+        session,
+    )
 
     assert user.password_hash != old_hash
     assert new_pw not in user.password_hash
@@ -135,14 +138,18 @@ def test_ac012_reusing_an_already_used_token_is_rejected(session: Session) -> No
     _, user = _make_user(session, "noah@example.com")
     token = issue_password_reset_token(session, user)
     session.commit()
+    first_pw = secrets.token_urlsafe(16)
     confirm_password_reset(
-        PasswordResetConfirmRequest(token=token, new_password=secrets.token_urlsafe(16)),
+        PasswordResetConfirmRequest(token=token, new_password=first_pw, confirm_password=first_pw),
         session,
     )
 
     with pytest.raises(ApiException) as exc_info:
+        second_pw = secrets.token_urlsafe(16)
         confirm_password_reset(
-            PasswordResetConfirmRequest(token=token, new_password=secrets.token_urlsafe(16)),
+            PasswordResetConfirmRequest(
+                token=token, new_password=second_pw, confirm_password=second_pw
+            ),
             session,
         )
 
@@ -161,8 +168,9 @@ def test_ac012_expired_token_is_rejected_and_password_unchanged(session: Session
     session.flush()
 
     with pytest.raises(ApiException) as exc_info:
+        new_pw = secrets.token_urlsafe(16)
         confirm_password_reset(
-            PasswordResetConfirmRequest(token=token, new_password=secrets.token_urlsafe(16)),
+            PasswordResetConfirmRequest(token=token, new_password=new_pw, confirm_password=new_pw),
             session,
         )
 
@@ -173,15 +181,27 @@ def test_ac012_expired_token_is_rejected_and_password_unchanged(session: Session
 
 def test_ac012_unknown_token_is_rejected(session: Session) -> None:
     with pytest.raises(ApiException) as exc_info:
+        new_pw = secrets.token_urlsafe(16)
         confirm_password_reset(
             PasswordResetConfirmRequest(
-                token="not-a-real-token", new_password=secrets.token_urlsafe(16)
+                token="not-a-real-token", new_password=new_pw, confirm_password=new_pw
             ),
             session,
         )
 
     assert exc_info.value.status_code == RESET_TOKEN_INVALID.status
     assert exc_info.value.detail["code"] == RESET_TOKEN_INVALID.code
+
+
+def test_ac011_rejects_mismatched_new_and_confirm_password() -> None:
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        PasswordResetConfirmRequest(
+            token="irrelevant-token",
+            new_password=secrets.token_urlsafe(16),
+            confirm_password=secrets.token_urlsafe(16),
+        )
 
 
 def test_reset_token_lifetime_is_a_positive_duration() -> None:

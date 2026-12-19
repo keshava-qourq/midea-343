@@ -62,7 +62,7 @@ _PHOTO_DB_LOCK = threading.Lock()
 _PHOTO_STORAGE_DIR = Path(
     os.getenv("PHOTO_STORAGE_DIR", str(Path(tempfile.gettempdir()) / "quorq-photos"))
 )
-_PHOTOS_S3_BUCKET = os.getenv("PHOTOS_S3_BUCKET")
+_PHOTOS_S3_BUCKET = os.getenv("S3_BUCKET")
 
 
 def _s3_client():  # type: ignore[no-untyped-def]

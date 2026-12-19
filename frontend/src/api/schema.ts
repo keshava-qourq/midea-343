@@ -215,6 +215,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Me
+         * @description The signed-in caller's own profile (architecture spec `GET /me`): the same shape
+         *     PATCH /me/profile and POST /me/avatar already return, so a client can read back the
+         *     current avatar and bio without changing either first (TC-040, TC-042, TC-043,
+         *     TC-045).
+         */
+        get: operations["get_me_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/profile": {
         parameters: {
             query?: never;
@@ -444,15 +467,18 @@ export interface components {
         /**
          * PasswordResetConfirmRequest
          * @description Body of POST /auth/password-reset/confirm: the single-use token from the reset
-         *     link and the new password to set (AC-011, AC-012). A password shorter than 8
-         *     characters is rejected here, as a standard FastAPI 422 validation error, before any
-         *     handler runs.
+         *     link, the new password to set, and its confirmation (AC-011, AC-012, TC-029). A
+         *     password shorter than 8 characters, or a `confirm_password` that does not match
+         *     `new_password`, is rejected here, as a standard FastAPI 422 validation error, before
+         *     any handler runs.
          */
         PasswordResetConfirmRequest: {
             /** Token */
             token: string;
             /** Newpassword */
             newPassword: string;
+            /** Confirmpassword */
+            confirmPassword: string;
         };
         /**
          * PasswordResetConfirmResponse
@@ -1076,6 +1102,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_me_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfileResponse"];
                 };
             };
         };

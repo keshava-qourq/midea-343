@@ -523,6 +523,33 @@
         }
       }
     },
+    "/me": {
+      "get": {
+        "tags": [
+          "Profile"
+        ],
+        "summary": "Get Me",
+        "description": "The signed-in caller's own profile (architecture spec `GET /me`): the same shape\nPATCH /me/profile and POST /me/avatar already return, so a client can read back the\ncurrent avatar and bio without changing either first (TC-040, TC-042, TC-043,\nTC-045).",
+        "operationId": "get_me_me_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/me/profile": {
       "patch": {
         "tags": [
@@ -1021,15 +1048,21 @@
             "type": "string",
             "minLength": 8,
             "title": "Newpassword"
+          },
+          "confirmPassword": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Confirmpassword"
           }
         },
         "type": "object",
         "required": [
           "token",
-          "newPassword"
+          "newPassword",
+          "confirmPassword"
         ],
         "title": "PasswordResetConfirmRequest",
-        "description": "Body of POST /auth/password-reset/confirm: the single-use token from the reset\nlink and the new password to set (AC-011, AC-012). A password shorter than 8\ncharacters is rejected here, as a standard FastAPI 422 validation error, before any\nhandler runs."
+        "description": "Body of POST /auth/password-reset/confirm: the single-use token from the reset\nlink, the new password to set, and its confirmation (AC-011, AC-012, TC-029). A\npassword shorter than 8 characters, or a `confirm_password` that does not match\n`new_password`, is rejected here, as a standard FastAPI 422 validation error, before\nany handler runs."
       },
       "PasswordResetConfirmResponse": {
         "properties": {
