@@ -20,12 +20,6 @@ const EASE = "cubic-bezier(0.23,1,0.32,1)";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const USERNAME_RE = /^[a-z0-9._]{3,20}$/;
 
-const REGISTERED_EMAILS = [
-  "lena.fischer@zeitpunkt.de",
-  "tobias.k@nordlicht.io",
-  "sofia.ruiz@correo.es",
-];
-
 const UPLOADS = [
   { d: "Sa", n: 1284 },
   { d: "Su", n: 1502 },
@@ -135,7 +129,7 @@ export default function Screen() {
   const [mode, setMode] = React.useState("signin");
   const [notice, setNotice] = React.useState("signed-out");
   const [busy, setBusy] = React.useState("");
-  const [signIn, setSignIn] = React.useState({ email: "lena.fischer@zeitpunkt.de", password: "" });
+  const [signIn, setSignIn] = React.useState({ email: "", password: "" });
   const [signInErr, setSignInErr] = React.useState({});
   const [signUp, setSignUp] = React.useState({ username: "", email: "", password: "" });
   const [signUpErr, setSignUpErr] = React.useState({});
@@ -161,7 +155,7 @@ export default function Screen() {
   const uname = signUp.username.trim().toLowerCase();
   const unameShape = USERNAME_RE.test(uname);
 
-  const onSignIn = (e) => {
+  const onSignIn = async (e) => {
     e.preventDefault();
     const err = {};
     if (!signIn.email.trim()) err.email = "Enter the email you signed up with.";
@@ -170,14 +164,23 @@ export default function Screen() {
     if (!signIn.password) err.password = "Enter your password.";
     setSignInErr(err);
     if (Object.keys(err).length) return;
-    run("signin", () => {
-      const known = REGISTERED_EMAILS.indexOf(signIn.email.trim().toLowerCase()) > -1;
-      if (known && signIn.password.length >= 8) navigate("home");
-      else
-        setSignInErr({
-          form: "That email and password don't match an account. Check both and try again.",
-        });
-    });
+    setBusy("signin");
+    try {
+      const { data, error } = await api.POST("/auth/login", {
+        body: { email: signIn.email.trim(), password: signIn.password },
+      });
+      if (error) {
+        const message =
+          (error && "message" in error && error.message) ||
+          "That email and password don't match an account. Check both and try again.";
+        setSignInErr({ form: message });
+        return;
+      }
+      setSessionToken(data.token);
+      navigate("home");
+    } finally {
+      setBusy("");
+    }
   };
 
   const onSignUp = async (e) => {

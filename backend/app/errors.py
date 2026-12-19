@@ -37,3 +37,18 @@ EMAIL_IN_USE = ApiError(
     status=409,
     message="This email is already in use.",
 )
+
+INVALID_CREDENTIALS = ApiError(
+    code="INVALID_CREDENTIALS",
+    status=401,
+    message="Incorrect email or password.",
+)
+"""Returned by POST /auth/login for a wrong password, an unregistered email or a banned
+user alike (AC-006, NFR-004): the message never reveals which of those it was."""
+
+AUTH_REQUIRED = ApiError(
+    code="AUTH_REQUIRED",
+    status=401,
+    message="Sign in to continue.",
+)
+"""Returned when a request has no valid, unexpired session token (AC-007, AC-008)."""

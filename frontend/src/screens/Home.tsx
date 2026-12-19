@@ -6,6 +6,8 @@ import * as UI from "@/lib/ui";
 import { Icons } from "@/lib/icons";
 import { brand } from "@/lib/brand";
 import { useNavigate } from "@/lib/navigate";
+import { api } from "@/api/client";
+import { clearSessionToken, getSessionToken } from "@/lib/api";
 
 const { Button, Input, Textarea, Label, Select, Avatar, Separator, Stat, Empty } = UI;
 
@@ -383,11 +385,32 @@ export default function Screen() {
   const unread = notifs.filter((n) => !n.is_read).length;
 
   React.useEffect(() => {
+    let active = true;
+    const checkSession = async () => {
+      if (!getSessionToken()) {
+        navigate("auth");
+        return;
+      }
+      const { response } = await api.GET("/auth/me");
+      if (!active) return;
+      if (response.status === 401) {
+        clearSessionToken();
+        navigate("auth");
+      }
+    };
+    checkSession();
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on mount only
+  }, []);
+
+  React.useEffect(() => {
     const onKey = (e) => {
       if (e.key !== "Escape") return;
       if (trayOpen) {
         setTrayOpen(false);
-        bellRef.current && bellRef.current.focus();
+        if (bellRef.current) bellRef.current.focus();
       }
       if (logoutOpen) setLogoutOpen(false);
     };
@@ -439,6 +462,15 @@ export default function Screen() {
     setFile(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
   }, [phase, progress, caption]);
+
+  const doLogout = async () => {
+    try {
+      await api.POST("/auth/logout");
+    } finally {
+      clearSessionToken();
+      navigate("auth");
+    }
+  };
 
   const openTray = () => {
     const next = !trayOpen;
@@ -652,7 +684,7 @@ export default function Screen() {
                       color: brand.backgroundColor,
                       borderRadius: 1,
                     }}
-                    onClick={() => navigate("auth")}
+                    onClick={doLogout}
                   >
                     Log out
                   </Button>

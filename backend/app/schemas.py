@@ -70,6 +70,25 @@ class SignupResponse(ApiModel):
     username: str
 
 
+class LoginRequest(ApiModel):
+    """Body of POST /auth/login: the credentials to check (AC-005, AC-006)."""
+
+    email: str = Field(min_length=1)
+    password: str = Field(min_length=1)
+
+
+class LoginResponse(ApiModel):
+    """What POST /auth/login returns on success: an opaque session token (AC-005)."""
+
+    token: str
+
+
+class LogoutResponse(ApiModel):
+    """What POST /auth/logout returns once the current session token is revoked (AC-007)."""
+
+    message: str = "Signed out."
+
+
 class ErrorResponse(ApiModel):
     """The body of every error an endpoint in this story returns."""
 

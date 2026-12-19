@@ -1,11 +1,12 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import App from "@/App";
 import Auth from "./Auth";
 import { api } from "@/api/client";
-import { clearSessionToken, getSessionToken } from "@/lib/api";
+import { clearSessionToken, getSessionToken, setSessionToken } from "@/lib/api";
 
 async function openSignUpForm() {
   render(
@@ -150,5 +151,122 @@ describe("Auth sign-up form", () => {
 
     expect(await screen.findByText("Enter an email like name@example.com.")).toBeInTheDocument();
     expect(post).not.toHaveBeenCalled();
+  });
+});
+
+describe("Auth sign-in form", () => {
+  afterEach(() => {
+    clearSessionToken();
+    vi.restoreAllMocks();
+  });
+
+  it("[AC-005] signs in with the correct email and password and reaches the home feed", async () => {
+    const token = crypto.randomUUID();
+    vi.spyOn(api, "POST").mockImplementation(async (path: string) => {
+      if (path === "/auth/login") {
+        return {
+          data: { token },
+          error: undefined,
+          response: new Response(null, { status: 200 }),
+        };
+      }
+      throw new Error("unexpected POST " + path);
+    });
+    vi.spyOn(api, "GET").mockResolvedValue({
+      data: { id: crypto.randomUUID(), email: "lena.fischer@zeitpunkt.de", role: "user" },
+      error: undefined,
+      response: new Response(null, { status: 200 }),
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/auth"]}>
+        <App />
+      </MemoryRouter>,
+    );
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Email"), "lena.fischer@zeitpunkt.de");
+    await user.type(screen.getByLabelText("Password"), "a-strong-password");
+    const form = document.querySelector("form");
+    if (!form) throw new Error("sign-in form not found");
+    await user.click(within(form).getByRole("button", { name: "Sign in" }));
+
+    expect(await screen.findByRole("heading", { name: "Home" })).toBeInTheDocument();
+    expect(getSessionToken()).toBe(token);
+  });
+
+  it("[AC-006] shows a generic invalid-credentials message and does not sign in", async () => {
+    vi.spyOn(api, "POST").mockResolvedValue({
+      data: undefined,
+      error: { code: "INVALID_CREDENTIALS", message: "Incorrect email or password." },
+      response: new Response(null, { status: 401 }),
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/auth"]}>
+        <Auth />
+      </MemoryRouter>,
+    );
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Email"), "someone@example.com");
+    await user.type(screen.getByLabelText("Password"), "wrong-password");
+    const form = document.querySelector("form");
+    if (!form) throw new Error("sign-in form not found");
+    await user.click(within(form).getByRole("button", { name: "Sign in" }));
+
+    expect(await screen.findByText("Incorrect email or password.")).toBeInTheDocument();
+    expect(getSessionToken()).toBeFalsy();
+  });
+});
+
+describe("Home sign-out and session expiry", () => {
+  afterEach(() => {
+    clearSessionToken();
+    vi.restoreAllMocks();
+  });
+
+  it("[AC-007] ends the session on log out and returns to sign in", async () => {
+    setSessionToken(crypto.randomUUID());
+    vi.spyOn(api, "GET").mockResolvedValue({
+      data: { id: crypto.randomUUID(), email: "lena.fischer@zeitpunkt.de", role: "user" },
+      error: undefined,
+      response: new Response(null, { status: 200 }),
+    });
+    const post = vi.spyOn(api, "POST").mockResolvedValue({
+      data: { message: "Signed out." },
+      error: undefined,
+      response: new Response(null, { status: 200 }),
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/home"]}>
+        <App />
+      </MemoryRouter>,
+    );
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: "Home" });
+    await user.click(screen.getByRole("button", { name: "Log out" }));
+    await user.click(screen.getAllByRole("button", { name: "Log out" })[1]);
+
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/auth/logout"));
+    expect(await screen.findByRole("heading", { name: "Sign in to Midea" })).toBeInTheDocument();
+    expect(getSessionToken()).toBeFalsy();
+  });
+
+  it("[AC-008] redirects to sign in when the session has expired", async () => {
+    setSessionToken(crypto.randomUUID());
+    vi.spyOn(api, "GET").mockResolvedValue({
+      data: undefined,
+      error: { code: "AUTH_REQUIRED", message: "Sign in to continue." },
+      response: new Response(null, { status: 401 }),
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/home"]}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole("heading", { name: "Sign in to Midea" })).toBeInTheDocument();
+    expect(getSessionToken()).toBeFalsy();
   });
 });

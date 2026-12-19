@@ -1,15 +1,18 @@
-"""Sign-in: an email and a password in, a bearer token out.
+"""Sign-in: an email and a password in, an opaque session token out.
 
-Part of the scaffold's test kit, so the seed script, the signed-in test client and the
-smoke check have a real login from the first commit. The frontend and the API are on
-different origins once deployed, so the token travels in the response body and comes back
-as `Authorization: Bearer <token>`, never as a cookie.
+Part of the scaffold's test kit (password hashing, user lookup, the `current_user`
+dependency) and, as of US-002, the session lifecycle itself: a session is a row in the
+`sessions` table, keyed by a sha256 hash of the token the caller holds, never the token
+itself -- the same way a password is never stored, only its hash. A session is revoked
+by deleting its row (logout, AC-007; a ban, NFR-003) and expires by inactivity when it
+has not been used for longer than SESSION_LIFETIME (AC-008): either way, the next request
+that carries that token finds no usable row and is refused as unauthenticated.
 
-JWT_SECRET_KEY signs the tokens. Without it (local runs, tests) a random key is made per
-process, so tokens stop working on restart: fine anywhere except a deployed app, where the
-platform always sets it.
+SESSION_LIFETIME_MINUTES configures the inactivity lifetime. Without it, a sensible
+default applies: fine anywhere except a deployed app, where the platform may set its own.
 """
 
+import hashlib
 import os
 import secrets
 from datetime import UTC, datetime, timedelta
@@ -17,22 +20,20 @@ from typing import Annotated, Any
 from uuid import uuid4
 
 import bcrypt
-import jwt
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session as DbSession
 
 from app.api_model import ApiModel
 from app.database import get_db
+from app.models import Session as SessionModel
 from app.models import User
 
 ADMIN_ROLE = "admin"
 USER_ROLE = "user"
-TOKEN_LIFETIME = timedelta(hours=12)
+SESSION_LIFETIME = timedelta(minutes=int(os.getenv("SESSION_LIFETIME_MINUTES", "30")))
 
-_ALGORITHM = "HS256"
-_SECRET = os.getenv("JWT_SECRET_KEY") or secrets.token_urlsafe(32)
 _bearer = HTTPBearer(auto_error=False)
 # The users table may come from the approved data model, so its key is read, not assumed:
 # an integer key is made by the database, a text key here.
@@ -40,17 +41,6 @@ _KEY_COLUMN = User.__mapper__.primary_key[0]
 _KEY = User.__mapper__.get_property_by_column(_KEY_COLUMN).key
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
-
-
-class LoginRequest(ApiModel):
-    email: str
-    password: str
-
-
-class LoginResponse(ApiModel):
-    # "token", not "access_token": one word reads the same in camelCase, and it is a name
-    # the platform's smoke check looks for.
-    token: str
 
 
 class CurrentUser(ApiModel):
@@ -70,15 +60,15 @@ def verify_password(password: str, hashed: str) -> bool:
         return False
 
 
-def find_user(session: Session, email: str) -> User | None:
+def find_user(session: DbSession, email: str) -> User | None:
     return session.scalars(select(User).where(User.email == email)).first()
 
 
-def find_user_by_username(session: Session, username: str) -> User | None:
+def find_user_by_username(session: DbSession, username: str) -> User | None:
     return session.scalars(select(User).where(User.username == username)).first()
 
 
-def create_user(session: Session, *, email: str, username: str, password: str, role: str) -> User:
+def create_user(session: DbSession, *, email: str, username: str, password: str, role: str) -> User:
     """Create and persist a new user. Caller must have already checked that the email
     and username are free (AC-002, AC-003): this never checks, it only inserts."""
     values: dict[str, Any] = {
@@ -95,7 +85,7 @@ def create_user(session: Session, *, email: str, username: str, password: str, r
     return user
 
 
-def ensure_user(session: Session, *, email: str, password: str, role: str) -> bool:
+def ensure_user(session: DbSession, *, email: str, password: str, role: str) -> bool:
     """Create the user unless one with this email exists. True when it was created."""
     if find_user(session, email) is not None:
         return False
@@ -111,15 +101,51 @@ def ensure_user(session: Session, *, email: str, password: str, role: str) -> bo
     return True
 
 
-def issue_token(user: User) -> str:
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def issue_session(db: DbSession, user: User) -> str:
+    """Start a new session for `user` and return its opaque token (AC-005)."""
+    token = secrets.token_urlsafe(32)
     now = datetime.now(UTC)
-    claims = {
-        "sub": str(getattr(user, _KEY)),
-        "role": user.role,
-        "iat": now,
-        "exp": now + TOKEN_LIFETIME,
-    }
-    return jwt.encode(claims, _SECRET, algorithm=_ALGORITHM)
+    row = SessionModel(
+        id=str(uuid4()),
+        user_id=str(getattr(user, _KEY)),
+        token_hash=_hash_token(token),
+        created_at=now,
+        last_seen_at=now,
+    )
+    db.add(row)
+    db.flush()
+    return token
+
+
+def find_session_by_token(db: DbSession, token: str) -> SessionModel | None:
+    return db.scalars(
+        select(SessionModel).where(SessionModel.token_hash == _hash_token(token))
+    ).first()
+
+
+def revoke_session(db: DbSession, token: str) -> bool:
+    """End the session this token names. True when a session was found and ended."""
+    row = find_session_by_token(db, token)
+    if row is None:
+        return False
+    db.delete(row)
+    db.flush()
+    return True
+
+
+def revoke_all_sessions(db: DbSession, user: User) -> int:
+    """End every active session of `user` (NFR-003: banning ends active sessions)."""
+    rows = db.scalars(
+        select(SessionModel).where(SessionModel.user_id == str(getattr(user, _KEY)))
+    ).all()
+    for row in rows:
+        db.delete(row)
+    db.flush()
+    return len(rows)
 
 
 def _refused() -> HTTPException:
@@ -130,30 +156,49 @@ def _refused() -> HTTPException:
     )
 
 
-def current_user(
+def current_session(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
-    session: Annotated[Session, Depends(get_db)],
-) -> User:
-    """The signed-in user. Add `Depends(current_user)` to any route that needs one."""
+    db: Annotated[DbSession, Depends(get_db)],
+) -> SessionModel:
+    """The session row the caller's bearer token names.
+
+    Refuses a missing or unknown token, a revoked one (it no longer has a row), one that
+    has been inactive for longer than SESSION_LIFETIME (AC-008, deleted here so it cannot
+    be reused), and one whose user has since been banned (NFR-003). A valid session has
+    its `last_seen_at` bumped, which is what inactivity expiry is judged against.
+    """
     if credentials is None:
         raise _refused()
-    try:
-        claims = jwt.decode(credentials.credentials, _SECRET, algorithms=[_ALGORITHM])
-        key = _KEY_COLUMN.type.python_type(claims["sub"])
-    except (jwt.PyJWTError, KeyError, TypeError, ValueError):
-        raise _refused() from None
-    user = session.get(User, key)
+    row = find_session_by_token(db, credentials.credentials)
+    if row is None:
+        raise _refused()
+    now = datetime.now(UTC)
+    last_seen = row.last_seen_at
+    if last_seen.tzinfo is None:
+        last_seen = last_seen.replace(tzinfo=UTC)
+    if now - last_seen > SESSION_LIFETIME:
+        db.delete(row)
+        db.commit()
+        raise _refused()
+    user = db.get(User, row.user_id)
+    if user is None or user.banned:
+        db.delete(row)
+        db.commit()
+        raise _refused()
+    row.last_seen_at = now
+    db.commit()
+    return row
+
+
+def current_user(
+    row: Annotated[SessionModel, Depends(current_session)],
+    db: Annotated[DbSession, Depends(get_db)],
+) -> User:
+    """The signed-in user. Add `Depends(current_user)` to any route that needs one."""
+    user = db.get(User, row.user_id)
     if user is None:
         raise _refused()
     return user
-
-
-@router.post("/login")
-def login(body: LoginRequest, session: Annotated[Session, Depends(get_db)]) -> LoginResponse:
-    user = find_user(session, body.email.strip())
-    if user is None or not verify_password(body.password, user.password_hash or ""):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong email or password.")
-    return LoginResponse(token=issue_token(user))
 
 
 @router.get("/me")
