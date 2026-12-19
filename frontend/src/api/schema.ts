@@ -467,15 +467,18 @@ export interface components {
         /**
          * PasswordResetConfirmRequest
          * @description Body of POST /auth/password-reset/confirm: the single-use token from the reset
-         *     link and the new password to set (AC-011, AC-012). A password shorter than 8
-         *     characters is rejected here, as a standard FastAPI 422 validation error, before any
-         *     handler runs.
+         *     link, the new password to set, and its confirmation (AC-011, AC-012, TC-029). A
+         *     password shorter than 8 characters, or a `confirm_password` that does not match
+         *     `new_password`, is rejected here, as a standard FastAPI 422 validation error, before
+         *     any handler runs.
          */
         PasswordResetConfirmRequest: {
             /** Token */
             token: string;
             /** Newpassword */
             newPassword: string;
+            /** Confirmpassword */
+            confirmPassword: string;
         };
         /**
          * PasswordResetConfirmResponse

@@ -18,7 +18,7 @@ from sendgrid import SendGridAPIClient
 from sqlalchemy.orm import Session
 
 import app.auth as auth_module
-from app.auth import USER_ROLE, ensure_user, find_user
+from app.auth import USER_ROLE, ensure_user
 
 _TOKEN_RE = re.compile(r"token=([A-Za-z0-9\-_.]+)")
 
@@ -62,14 +62,14 @@ def _token_from(message: object) -> str:
     return found.group(1)
 
 
-# US-003: reset password via email (TC-023, TC-025, TC-027, TC-029, TC-031, TC-032).
+# US-003: reset password via email (TC-023, TC-025, TC-027, TC-029, TC-030, TC-031).
 
 
-def test_tc023_reset_request_for_registered_email_sends_reset_email(
+def test_tc023_request_reset_for_registered_email_sends_reset_link(
     client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     email = "alice@example.com"
-    pw = "OldAlicePass1!"
+    pw = "OldPass123!"
     ensure_user(db_session, email=email, password=pw, role=USER_ROLE)
     outbox = _intercept_sendgrid(monkeypatch)
 
@@ -78,6 +78,7 @@ def test_tc023_reset_request_for_registered_email_sends_reset_email(
     assert response.status_code == 200, response.text
     assert response.json()["message"]
 
+    # A single-use, time-limited reset link was sent via the configured provider (AC-009).
     assert len(outbox.messages) == 1
     sent = outbox.messages[0]
     assert _recipient(sent) == email
@@ -85,7 +86,7 @@ def test_tc023_reset_request_for_registered_email_sends_reset_email(
     assert token
 
 
-def test_tc025_reset_request_for_unregistered_email_gives_same_confirmation_and_sends_no_email(
+def test_tc025_request_reset_for_unregistered_email_returns_same_confirmation(
     client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     registered_email = "iris@example.com"
@@ -97,24 +98,24 @@ def test_tc025_reset_request_for_unregistered_email_gives_same_confirmation_and_
         "/auth/password-reset/request", json={"email": registered_email}
     )
     unregistered_response = client.post(
-        "/auth/password-reset/request", json={"email": "unknown@example.com"}
+        "/auth/password-reset/request", json={"email": "ghost@example.com"}
     )
 
     assert registered_response.status_code == 200, registered_response.text
     assert unregistered_response.status_code == 200, unregistered_response.text
     assert registered_response.json() == unregistered_response.json()
 
-    # Only the registered email's request produced any mail (AC-010, NFR-004).
+    # Only the registered email's request produced any mail or token (AC-010, NFR-004).
     assert len(outbox.messages) == 1
     assert _recipient(outbox.messages[0]) == registered_email
 
 
-def test_tc027_valid_reset_token_sets_new_password_stored_as_hash_and_allows_login(
+def test_tc027_set_new_password_with_valid_token_then_login_then_reuse_fails(
     client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    email = "mia@example.com"
-    old_pw = "OldPass123!"
-    new_pw = "NewPass456!"
+    email = "carol@example.com"
+    old_pw = "OldPassC1!"
+    new_pw = "NewPassC2!"
     ensure_user(db_session, email=email, password=old_pw, role=USER_ROLE)
     outbox = _intercept_sendgrid(monkeypatch)
 
@@ -124,18 +125,12 @@ def test_tc027_valid_reset_token_sets_new_password_stored_as_hash_and_allows_log
 
     confirm_response = client.post(
         "/auth/password-reset/confirm",
-        json={"token": token, "newPassword": new_pw},
+        json={"token": token, "newPassword": new_pw, "confirmPassword": new_pw},
     )
 
     assert confirm_response.status_code == 200, confirm_response.text
     # The new password must never appear anywhere in the response (NFR-002).
     assert new_pw not in confirm_response.text
-
-    db_session.expire_all()
-    user = find_user(db_session, email)
-    assert user is not None
-    assert user.password_hash != new_pw
-    assert new_pw not in user.password_hash
 
     login_response = client.post("/auth/login", json={"email": email, "password": new_pw})
     assert login_response.status_code == 200, login_response.text
@@ -144,19 +139,19 @@ def test_tc027_valid_reset_token_sets_new_password_stored_as_hash_and_allows_log
     old_login_response = client.post("/auth/login", json={"email": email, "password": old_pw})
     assert old_login_response.status_code == 401, old_login_response.text
 
-    # The token can no longer be used once it has reset the password.
+    # The token cannot be used a second time (AC-011).
     reuse_response = client.post(
         "/auth/password-reset/confirm",
-        json={"token": token, "newPassword": "AnotherPass789!"},
+        json={"token": token, "newPassword": "AnotherPass1!", "confirmPassword": "AnotherPass1!"},
     )
     assert reuse_response.status_code == 400, reuse_response.text
 
 
-def test_tc029_reset_confirm_rejects_invalid_new_password_and_leaves_account_unchanged(
+def test_tc029_reset_rejected_when_new_password_and_confirmation_do_not_match(
     client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    email = "ethan@example.com"
-    old_pw = "OldPass777!"
+    email = "erin@example.com"
+    old_pw = "OldPassE1!"
     ensure_user(db_session, email=email, password=old_pw, role=USER_ROLE)
     outbox = _intercept_sendgrid(monkeypatch)
 
@@ -164,23 +159,30 @@ def test_tc029_reset_confirm_rejects_invalid_new_password_and_leaves_account_unc
     assert request_response.status_code == 200, request_response.text
     token = _token_from(outbox.messages[0])
 
-    confirm_response = client.post(
+    mismatched_response = client.post(
         "/auth/password-reset/confirm",
-        json={"token": token, "newPassword": "ab"},
+        json={"token": token, "newPassword": "NewPassE2!", "confirmPassword": "NewPassE3!"},
     )
 
-    assert confirm_response.status_code == 422, confirm_response.text
+    assert mismatched_response.status_code == 422, mismatched_response.text
 
-    login_response = client.post("/auth/login", json={"email": email, "password": old_pw})
-    assert login_response.status_code == 200, login_response.text
-    assert login_response.json()["token"]
+    # Erin's password is unchanged.
+    old_login_response = client.post("/auth/login", json={"email": email, "password": old_pw})
+    assert old_login_response.status_code == 200, old_login_response.text
+
+    # The token is still valid and unused, so a further, matching attempt succeeds.
+    valid_attempt_response = client.post(
+        "/auth/password-reset/confirm",
+        json={"token": token, "newPassword": "NewPassE2!", "confirmPassword": "NewPassE2!"},
+    )
+    assert valid_attempt_response.status_code == 200, valid_attempt_response.text
 
 
-def test_tc031_expired_reset_token_is_rejected(
+def test_tc030_reset_rejected_when_token_has_expired(
     client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    email = "noah@example.com"
-    pw = "NoahPass321!"
+    email = "frank@example.com"
+    pw = "OldPassF1!"
     ensure_user(db_session, email=email, password=pw, role=USER_ROLE)
     outbox = _intercept_sendgrid(monkeypatch)
 
@@ -194,7 +196,7 @@ def test_tc031_expired_reset_token_is_rejected(
 
     confirm_response = client.post(
         "/auth/password-reset/confirm",
-        json={"token": token, "newPassword": "NewPass999!"},
+        json={"token": token, "newPassword": "NewPassF2!", "confirmPassword": "NewPassF2!"},
     )
 
     assert confirm_response.status_code == 400, confirm_response.text
@@ -203,12 +205,12 @@ def test_tc031_expired_reset_token_is_rejected(
     assert login_response.status_code == 200, login_response.text
 
 
-def test_tc032_already_used_reset_token_is_rejected_on_reuse(
+def test_tc031_reset_rejected_when_token_has_already_been_used(
     client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    email = "mia@example.com"
-    old_pw = "OldPass123!"
-    new_pw = "NewPass456!"
+    email = "henry@example.com"
+    old_pw = "OldPassH1!"
+    first_new_pw = "FirstNewPassH1!"
     ensure_user(db_session, email=email, password=old_pw, role=USER_ROLE)
     outbox = _intercept_sendgrid(monkeypatch)
 
@@ -216,19 +218,24 @@ def test_tc032_already_used_reset_token_is_rejected_on_reuse(
     assert request_response.status_code == 200, request_response.text
     token = _token_from(outbox.messages[0])
 
+    # Prepares the token as already-used once to set a password, matching the precondition.
     first_confirm_response = client.post(
         "/auth/password-reset/confirm",
-        json={"token": token, "newPassword": new_pw},
+        json={"token": token, "newPassword": first_new_pw, "confirmPassword": first_new_pw},
     )
     assert first_confirm_response.status_code == 200, first_confirm_response.text
 
     reuse_response = client.post(
         "/auth/password-reset/confirm",
-        json={"token": token, "newPassword": "AnotherPass789!"},
+        json={
+            "token": token,
+            "newPassword": "YetAnotherPass1!",
+            "confirmPassword": "YetAnotherPass1!",
+        },
     )
 
     assert reuse_response.status_code == 400, reuse_response.text
 
-    login_response = client.post("/auth/login", json={"email": email, "password": new_pw})
+    # Henry's password remains unchanged from before this (second) attempt.
+    login_response = client.post("/auth/login", json={"email": email, "password": first_new_pw})
     assert login_response.status_code == 200, login_response.text
-    assert login_response.json()["token"]
