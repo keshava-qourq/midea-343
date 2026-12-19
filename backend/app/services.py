@@ -6,6 +6,7 @@ what the running deployment can actually reach.
 """
 
 import base64
+import functools
 import os
 import tempfile
 import threading
@@ -164,6 +165,17 @@ DEFAULT_AVATAR_URL = "/static/avatars/default-placeholder.png"
 avatar (AC-015, AC-017, TC-047)."""
 
 
+@functools.lru_cache(maxsize=1)
+def default_avatar_bytes() -> bytes:
+    """The placeholder image served at DEFAULT_AVATAR_URL (AC-015): generated once, in
+    memory, so a browser's `<img>` tag can open it the same way it opens an uploaded
+    avatar, with no Authorization header."""
+    image = Image.new("RGB", (240, 240), color=(200, 200, 200))
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
 def public_avatar_url(user: User) -> str:
     """The avatar URL for a public profile (GET /users/{username}): the user's own
     avatar when they have set one, otherwise the default placeholder (AC-015, AC-017,
@@ -255,6 +267,14 @@ def get_user_by_username_or_404(db: DbSession, username: str) -> User:
     if user is None:
         raise ApiException(USER_NOT_FOUND)
     return user
+
+
+def is_own_profile(viewer: User | None, target: User) -> bool:
+    """True only when `viewer` is signed in and is this same `target` user (AC-018):
+    the edit-profile and delete-photo controls, both on the public profile and on each
+    photo in the grid, show up only for the owner (TC-065), never for another signed-in
+    user (TC-066) or an anonymous one."""
+    return viewer is not None and viewer.id == target.id
 
 
 def followers_count(db: DbSession, user_id: str) -> int:

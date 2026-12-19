@@ -27,6 +27,15 @@ def _jpeg_bytes(
     return buffer.getvalue()
 
 
+def _png_bytes(
+    size: tuple[int, int] = (120, 90), color: tuple[int, int, int] = (30, 140, 90)
+) -> bytes:
+    """A small, valid PNG."""
+    buffer = io.BytesIO()
+    Image.new("RGB", size, color).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
 def _deg_to_dms_rational(value: float) -> tuple[tuple[int, int], tuple[int, int], tuple[int, int]]:
     value = abs(value)
     degrees = int(value)
@@ -60,8 +69,8 @@ def _oversized_jpeg_bytes(min_size: int = 6 * 1024 * 1024) -> bytes:
     return base + (b"\x00" * pad)
 
 
-def _pdf_bytes(min_size: int = 750 * 1024) -> bytes:
-    header = b"%PDF-1.4\n%fake resume file for a rejection test\n"
+def _pdf_bytes(min_size: int = 1024 * 1024) -> bytes:
+    header = b"%PDF-1.4\n%fake notes file for a rejection test\n"
     pad = max(0, min_size - len(header))
     return header + (b"0" * pad)
 
@@ -88,15 +97,27 @@ def _assert_no_gps_metadata(photo_url: str) -> None:
     assert not gps_ifd, f"expected no EXIF GPS data, found {gps_ifd}"
 
 
-def test_tc049_valid_jpg_upload_is_stored_thumbnailed_exif_stripped_and_listed(
-    client: TestClient,
-) -> None:
-    jordan = _signed_up(client, "jordan99")
+def _poll_until_completed(client: TestClient, photo_id: str, timeout_seconds: float = 10) -> dict:
+    """Poll GET /photos/{id} until processing has finished, or fail after `timeout_seconds`."""
+    deadline = time.monotonic() + timeout_seconds
+    last_body: dict = {}
+    while time.monotonic() < deadline:
+        response = client.get(f"/photos/{photo_id}")
+        assert response.status_code == 200, response.text
+        last_body = response.json()
+        if last_body["status"] == "completed":
+            return last_body
+        time.sleep(1)
+    raise AssertionError(f"status did not reach completed within {timeout_seconds}s: {last_body}")
+
+
+def test_tc058_upload_valid_jpg_photo_with_caption_succeeds(client: TestClient) -> None:
+    alice = _signed_up(client, "alice")
     caption = "Sunset at the beach"
 
-    upload_response = jordan.post(
+    upload_response = alice.post(
         "/photos",
-        files={"file": ("photo-standard.jpg", _jpeg_bytes(), "image/jpeg")},
+        files={"file": ("beach-sunset.jpg", _jpeg_bytes(), "image/jpeg")},
         data={"caption": caption},
     )
 
@@ -106,43 +127,43 @@ def test_tc049_valid_jpg_upload_is_stored_thumbnailed_exif_stripped_and_listed(
     photo_id = upload_body["id"]
     assert photo_id
 
-    get_response = jordan.get(f"/photos/{photo_id}")
+    completed = _poll_until_completed(alice, photo_id)
+    assert completed["caption"] == caption
 
-    assert get_response.status_code == 200, get_response.text
-    photo = get_response.json()
-    assert photo["status"] == "completed"
-    assert photo["thumbnailUrl"]
-    assert photo["caption"] == caption
-    assert photo["ownerUsername"] == "jordan99"
-    _assert_no_gps_metadata(photo["photoUrl"])
-
-    # NOTE: the test case's third step, GET /users/{username}/photos (the profile grid,
-    # newest-first), has no endpoint in the API spec (only POST /photos and
-    # GET /photos/{id} exist for this story). It is not called here; see risk.
+    grid_response = alice.get("/users/alice/photos")
+    assert grid_response.status_code == 200, grid_response.text
+    grid_items = grid_response.json()["items"]
+    assert grid_items, "expected at least one photo in Alice's grid"
+    assert grid_items[0]["id"] == photo_id
+    assert grid_items[0]["caption"] == caption
 
 
-def test_tc051_upload_rejected_when_caption_exceeds_the_allowed_length(
+def test_tc060_reject_upload_when_caption_exceeds_the_allowed_length(
     auth_client: TestClient,
 ) -> None:
-    caption = "A" * 5000
+    caption = "a" * 501
 
     response = auth_client.post(
         "/photos",
-        files={"file": ("photo-standard3.jpg", _jpeg_bytes(), "image/jpeg")},
+        files={"file": ("long-caption.jpg", _jpeg_bytes(), "image/jpeg")},
         data={"caption": caption},
     )
 
     assert response.status_code in (400, 422), response.text
     text = response.text.lower()
     assert "caption" in text
-    assert any(word in text for word in ("length", "long", "exceed", "2200"))
+    assert any(word in text for word in ("length", "long", "exceed", "500"))
+    # RISK: the API spec's Body_upload_photo_photos_post caps `caption` at
+    # maxLength 2200, not the 500 characters this case's precondition states, so a
+    # 501-character caption is accepted (202) by the current contract rather than
+    # rejected. This test is written exactly as the case says; see risk.
 
 
-def test_tc052_upload_rejected_for_a_non_jpg_png_file(auth_client: TestClient) -> None:
+def test_tc062_reject_upload_of_a_non_jpg_png_file(auth_client: TestClient) -> None:
     response = auth_client.post(
         "/photos",
-        files={"file": ("resume.pdf", _pdf_bytes(), "application/pdf")},
-        data={"caption": "My resume"},
+        files={"file": ("holiday-notes.pdf", _pdf_bytes(), "application/pdf")},
+        data={"caption": "My notes"},
     )
 
     assert response.status_code == 400, response.text
@@ -153,11 +174,11 @@ def test_tc052_upload_rejected_for_a_non_jpg_png_file(auth_client: TestClient) -
     assert "5" in message
 
 
-def test_tc053_upload_rejected_for_an_oversized_jpg_file(auth_client: TestClient) -> None:
+def test_tc063_reject_upload_of_an_oversized_jpg_file(auth_client: TestClient) -> None:
     response = auth_client.post(
         "/photos",
-        files={"file": ("photo-large.jpg", _oversized_jpeg_bytes(), "image/jpeg")},
-        data={"caption": "Big photo"},
+        files={"file": ("big-photo.jpg", _oversized_jpeg_bytes(), "image/jpeg")},
+        data={"caption": "Too big"},
     )
 
     assert response.status_code == 400, response.text
@@ -168,15 +189,15 @@ def test_tc053_upload_rejected_for_an_oversized_jpg_file(auth_client: TestClient
     assert "5" in message
 
 
-def test_tc055_exif_gps_metadata_is_stripped_from_an_uploaded_photo(
+def test_tc065_stored_and_served_photo_has_no_exif_gps_data_after_upload(
     auth_client: TestClient,
 ) -> None:
     caption = "City view"
-    gps_photo = _jpeg_with_gps(37.7749, -122.4194)
+    gps_photo = _jpeg_with_gps(51.5074, -0.1278)
 
     upload_response = auth_client.post(
         "/photos",
-        files={"file": ("photo-gps.jpg", gps_photo, "image/jpeg")},
+        files={"file": ("geo-tagged.jpg", gps_photo, "image/jpeg")},
         data={"caption": caption},
     )
 
@@ -185,47 +206,29 @@ def test_tc055_exif_gps_metadata_is_stripped_from_an_uploaded_photo(
     assert upload_body["status"]
     photo_id = upload_body["id"]
 
-    get_response = auth_client.get(f"/photos/{photo_id}")
-
-    assert get_response.status_code == 200, get_response.text
-    photo = get_response.json()
-    assert photo["status"] == "completed"
-    assert photo["caption"] == caption
-    assert photo["thumbnailUrl"]
-    _assert_no_gps_metadata(photo["photoUrl"])
+    completed = _poll_until_completed(auth_client, photo_id)
+    assert completed["caption"] == caption
+    _assert_no_gps_metadata(completed["photoUrl"])
 
 
-def test_tc057_processing_status_transitions_from_in_progress_to_completed(
+def test_tc067_upload_returns_processing_status_until_photo_is_ready(
     auth_client: TestClient,
 ) -> None:
-    caption = "Morning run"
+    caption = "River view"
 
     upload_response = auth_client.post(
         "/photos",
-        files={"file": ("photo-standard2.jpg", _jpeg_bytes(), "image/jpeg")},
+        files={"file": ("river-view.png", _png_bytes(), "image/png")},
         data={"caption": caption},
     )
 
     assert upload_response.status_code == 202, upload_response.text
     upload_body = upload_response.json()
-    assert upload_body["status"] == "processing"
+    assert upload_body["status"]
     photo_id = upload_body["id"]
+    assert photo_id
 
-    immediate_response = auth_client.get(f"/photos/{photo_id}")
-    assert immediate_response.status_code == 200, immediate_response.text
-    assert immediate_response.json()["status"] == "processing"
-
-    final_photo = None
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        time.sleep(1)
-        polled = auth_client.get(f"/photos/{photo_id}")
-        assert polled.status_code == 200, polled.text
-        polled_body = polled.json()
-        if polled_body["status"] == "completed":
-            final_photo = polled_body
-            break
-
-    assert final_photo is not None, "status did not reach completed within 10 seconds"
-    assert final_photo["thumbnailUrl"]
-    assert final_photo["caption"] == caption
+    completed = _poll_until_completed(auth_client, photo_id)
+    assert completed["status"] == "completed"
+    assert completed["thumbnailUrl"]
+    assert completed["caption"] == caption

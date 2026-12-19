@@ -21,6 +21,7 @@ from app.services import (
     followers_count,
     following_count,
     get_user_by_username_or_404,
+    is_own_profile,
     user_photos_page,
 )
 
@@ -71,6 +72,29 @@ def _make_photo(db: Session, owner: User, created_at: datetime) -> Photo:
 def test_ac016_profile_lookup_finds_an_existing_user_by_username(session: Session) -> None:
     user = _make_user(session, "alice_wonder")
     assert get_user_by_username_or_404(session, "alice_wonder").id == user.id
+
+
+def test_ac018_owner_viewing_their_own_profile_gets_the_edit_delete_flags(
+    session: Session,
+) -> None:
+    """TC-065: carla, signed in, viewing her own profile sees the own-profile flags."""
+    carla = _make_user(session, "carla")
+    assert is_own_profile(carla, carla) is True
+
+
+def test_ac018_another_signed_in_user_does_not_get_the_edit_delete_flags(
+    session: Session,
+) -> None:
+    """TC-066: dave, signed in, viewing carla's profile gets no own-profile flags."""
+    carla = _make_user(session, "carla")
+    dave = _make_user(session, "dave")
+    assert is_own_profile(dave, carla) is False
+
+
+def test_ac018_an_anonymous_viewer_never_gets_the_edit_delete_flags(session: Session) -> None:
+    """A caller with no session at all is never mistaken for the owner."""
+    carla = _make_user(session, "carla")
+    assert is_own_profile(None, carla) is False
 
 
 def test_ac016_profile_lookup_raises_not_found_for_an_unknown_username(session: Session) -> None:

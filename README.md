@@ -40,14 +40,15 @@ Copy `.env.example` to `.env` and fill it in. Password reset (US-003) reads:
 
 Photo upload (US-006) reads:
 
-- `PHOTOS_S3_BUCKET`, `PHOTOS_S3_ENDPOINT_URL` -- the Amazon S3 bucket photos are
-  stored in. Leave `PHOTOS_S3_BUCKET` unset in development and tests: uploads are kept
+- `S3_BUCKET`, `PHOTOS_S3_ENDPOINT_URL` -- the Amazon S3 bucket photos are
+  stored in. Leave `S3_BUCKET` unset in development and tests: uploads are kept
   on local disk instead (under `PHOTO_STORAGE_DIR`, a temporary folder by default).
 - `PHOTO_PROCESSING_DELAY_SECONDS` -- how long the thumbnail/EXIF-stripping background
   job takes before a photo's status becomes `completed` (default 1.5 seconds).
 
-Avatar upload (US-004) reuses the same `PHOTOS_S3_BUCKET`/`PHOTOS_S3_ENDPOINT_URL`/
+Avatar upload (US-004) reuses the same `S3_BUCKET`/`PHOTOS_S3_ENDPOINT_URL`/
 `PHOTO_STORAGE_DIR` settings as photo upload: an avatar is stored under `avatars/` in
-the same bucket (or the same local folder when `PHOTOS_S3_BUCKET` is unset). A user who
-has never uploaded one has no avatar URL; the frontend shows a default placeholder
-instead (AC-015).
+the same bucket (or the same local folder when `S3_BUCKET` is unset). A user who has
+never set one shows a default placeholder avatar instead, served at
+`/static/avatars/default-placeholder.png` (AC-015); the limit on bio length
+(`BIO_MAX_LENGTH`, AC-014) is enforced by `PATCH /me/profile`.

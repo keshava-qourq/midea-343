@@ -9,6 +9,7 @@ import { brand } from "@/lib/brand";
 import { DataForm, DataList } from "@/blocks";
 import { PhotoUpload } from "@/blocks/photo-upload";
 import { api } from "@/api/client";
+import { mediaUrl } from "@/lib/api";
 
 const { Button, Label, Input, Avatar, Stat } = UI;
 
@@ -266,7 +267,7 @@ export default function Screen() {
         : fmt(p.likesCount) + " likes, " + (p.commentsCount ?? 0) + " comments",
     meta: p.createdAt,
     badge: p.status === "processing" ? "Processing" : undefined,
-    image: p.thumbnailUrl || p.photoUrl,
+    image: mediaUrl(p.thumbnailUrl || p.photoUrl),
   }));
 
   const cardStyle = {
@@ -323,7 +324,7 @@ export default function Screen() {
           <span data-testid="profile-avatar">
             <Avatar
               name={profile.username}
-              src={profile.avatarUrl || undefined}
+              src={mediaUrl(profile.avatarUrl)}
               className="h-16 w-16"
             />
           </span>

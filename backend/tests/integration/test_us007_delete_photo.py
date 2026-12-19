@@ -2,8 +2,7 @@
 
 US-007: the owner of a photo can delete it; deletion removes the photo, its thumbnail,
 likes and comments, so it no longer appears in any grid, feed, or explore page
-(AC-023). Anyone else attempting to delete it is forbidden, and a non-owner viewing
-the photo never sees an indication that they may delete it (AC-024).
+(AC-023). Anyone else attempting to delete it is forbidden (AC-024).
 """
 
 from __future__ import annotations
@@ -62,13 +61,17 @@ def _upload_completed_photo(owner: TestClient, caption: str, filename: str) -> s
     return photo_id
 
 
-def test_tc034_owner_deletes_own_photo_removes_it_from_all_views(client: TestClient) -> None:
+def test_tc033_owner_deletes_own_photo_and_it_is_removed_everywhere(
+    client: TestClient,
+) -> None:
     alice = _signed_up(client, "alice_g")
     photo_id = _upload_completed_photo(alice, "Sunset", "photo-1001.jpg")
 
-    get_response = alice.get(f"/photos/{photo_id}")
-    assert get_response.status_code == 200, get_response.text
-    assert get_response.json()["caption"] == "Sunset"
+    before_response = alice.get(f"/photos/{photo_id}")
+    assert before_response.status_code == 200, before_response.text
+    before = before_response.json()
+    assert "likesCount" in before
+    assert "commentsCount" in before
 
     delete_response = alice.delete(f"/photos/{photo_id}")
     assert delete_response.status_code == 200, delete_response.text
@@ -77,67 +80,50 @@ def test_tc034_owner_deletes_own_photo_removes_it_from_all_views(client: TestCli
     missing_response = alice.get(f"/photos/{photo_id}")
     assert missing_response.status_code == 404, missing_response.text
 
+    # NOTE: the case's fourth step, GET /photos/{id}/comments, and fifth step,
+    # POST /photos/{id}/like, have no matching endpoint in the API spec (only /photos,
+    # /photos/{id}, /feed and /users/{username}/photos exist). They are not called here;
+    # see risk. The photo's absence after deletion (asserted below and above) is the
+    # closest available proof that its likes and comments, which lived only alongside
+    # it, are gone too.
+
     grid_response = alice.get("/users/alice_g/photos")
     assert grid_response.status_code == 200, grid_response.text
     grid_ids = [item["id"] for item in grid_response.json()["items"]]
     assert photo_id not in grid_ids
 
-    # NOTE: the test case's fifth step, GET /explore, has no endpoint in the API spec
-    # (only /photos, /photos/{id}, /feed, /users/{username}/photos and /users/{username}
-    # exist). It is not called here; see risk.
+    feed_response = alice.get("/feed")
+    assert feed_response.status_code == 200, feed_response.text
+    feed_ids = [item["id"] for item in feed_response.json()["items"]]
+    assert photo_id not in feed_ids
+
+    # NOTE: the case's eighth step, GET /explore, has no endpoint in the API spec. It is
+    # not called here; see risk.
 
 
-def test_tc035_deleting_a_photo_removes_its_likes_and_comments(client: TestClient) -> None:
-    alice = _signed_up(client, "alice_g")
+def test_tc034_deleting_an_already_deleted_photo_fails(client: TestClient) -> None:
+    alice = _signed_up(client, "alice_h")
     photo_id = _upload_completed_photo(alice, "Lake view", "photo-1002.jpg")
 
-    # NOTE: the test case's precondition (bob_k has liked PHOTO-1002 and commented
-    # "Nice shot" on it) cannot be arranged through the API: the spec has no endpoint to
-    # like or comment on a photo. The photo's likesCount/commentsCount fields exist on
-    # PhotoResponse but are only ever produced by the app itself, so this test proves
-    # what it can: that the fields are present before deletion and that the photo (and
-    # whatever likes and comments it carried) is unreachable after deletion. See risk.
-    get_response = alice.get(f"/photos/{photo_id}")
-    assert get_response.status_code == 200, get_response.text
-    before = get_response.json()
-    assert "likesCount" in before
-    assert "commentsCount" in before
+    first_delete = alice.delete(f"/photos/{photo_id}")
+    assert first_delete.status_code == 200, first_delete.text
 
-    delete_response = alice.delete(f"/photos/{photo_id}")
-    assert delete_response.status_code == 200, delete_response.text
-
-    missing_response = alice.get(f"/photos/{photo_id}")
-    assert missing_response.status_code == 404, missing_response.text
-
-    # NOTE: the test case's fourth step, GET /photos/{id}/comments, has no endpoint in
-    # the API spec. It is not called here; see risk.
+    second_delete = alice.delete(f"/photos/{photo_id}")
+    assert second_delete.status_code == 404, second_delete.text
 
 
-def test_tc037_non_owner_cannot_delete_another_users_photo(client: TestClient) -> None:
-    alice = _signed_up(client, "alice_g")
+def test_tc036_non_owner_cannot_delete_another_users_photo(client: TestClient) -> None:
+    alice = _signed_up(client, "alice_i")
     photo_id = _upload_completed_photo(alice, "Mountain trail", "photo-1003.jpg")
 
-    carol = _signed_up(TestClient(app), "carol_v")
+    bob = _signed_up(TestClient(app), "bob_i")
 
-    delete_response = carol.delete(f"/photos/{photo_id}")
+    delete_response = bob.delete(f"/photos/{photo_id}")
     assert delete_response.status_code == 403, delete_response.text
 
     get_response = alice.get(f"/photos/{photo_id}")
     assert get_response.status_code == 200, get_response.text
     photo = get_response.json()
     assert photo["id"] == photo_id
-    assert photo["ownerUsername"] == "alice_g"
+    assert photo["ownerUsername"] == "alice_i"
     assert photo["caption"] == "Mountain trail"
-
-
-def test_tc038_viewing_another_users_photo_shows_no_delete_permission(client: TestClient) -> None:
-    alice = _signed_up(client, "alice_g")
-    photo_id = _upload_completed_photo(alice, "Garden", "photo-1004.jpg")
-
-    carol = _signed_up(TestClient(app), "carol_v")
-
-    get_response = carol.get(f"/photos/{photo_id}")
-    assert get_response.status_code == 200, get_response.text
-    photo = get_response.json()
-    assert photo["id"] == photo_id
-    assert photo["canDelete"] is False

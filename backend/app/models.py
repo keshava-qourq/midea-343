@@ -11,7 +11,7 @@ PHOTO_CAPTION_COLUMN_LENGTH = 2200
 """Matches schemas.CAPTION_MAX_LENGTH (AC-019): the column never has to hold more than
 the API ever accepts."""
 
-BIO_COLUMN_LENGTH = 150
+BIO_COLUMN_LENGTH = 1000
 """Matches schemas.BIO_MAX_LENGTH (AC-014): the column never has to hold more than the
 API ever accepts."""
 
