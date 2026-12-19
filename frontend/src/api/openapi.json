@@ -523,6 +523,33 @@
         }
       }
     },
+    "/me": {
+      "get": {
+        "tags": [
+          "Profile"
+        ],
+        "summary": "Get Me",
+        "description": "The signed-in caller's own profile (architecture spec `GET /me`): the same shape\nPATCH /me/profile and POST /me/avatar already return, so a client can read back the\ncurrent avatar and bio without changing either first (TC-040, TC-042, TC-043,\nTC-045).",
+        "operationId": "get_me_me_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/me/profile": {
       "patch": {
         "tags": [
