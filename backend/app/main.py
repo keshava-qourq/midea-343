@@ -11,12 +11,15 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import inspect
 
 from app import auth
 from app.database import DATABASE_URL, engine
+from app.errors import ApiException
+from app.routers import auth as signup
 from app.seed import seed_from_env
 from app.services import configured_services
 
@@ -83,6 +86,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(auth.router)
+app.include_router(signup.router)
+
+
+@app.exception_handler(ApiException)
+async def handle_api_exception(request: Request, exc: ApiException) -> JSONResponse:
+    """An ApiException's body is already `{code, message}` (app/errors.py): send it as
+    is, with no `detail` wrapper, so it matches the `ErrorResponse` a route declares."""
+    return JSONResponse(status_code=exc.status_code, content=exc.detail)
 
 
 @app.get("/health")

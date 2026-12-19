@@ -74,6 +74,27 @@ def find_user(session: Session, email: str) -> User | None:
     return session.scalars(select(User).where(User.email == email)).first()
 
 
+def find_user_by_username(session: Session, username: str) -> User | None:
+    return session.scalars(select(User).where(User.username == username)).first()
+
+
+def create_user(session: Session, *, email: str, username: str, password: str, role: str) -> User:
+    """Create and persist a new user. Caller must have already checked that the email
+    and username are free (AC-002, AC-003): this never checks, it only inserts."""
+    values: dict[str, Any] = {
+        "email": email,
+        "username": username,
+        "password_hash": hash_password(password),
+        "role": role,
+    }
+    if _KEY_COLUMN.type.python_type is str:
+        values[_KEY] = str(uuid4())
+    user = User(**values)
+    session.add(user)
+    session.flush()
+    return user
+
+
 def ensure_user(session: Session, *, email: str, password: str, role: str) -> bool:
     """Create the user unless one with this email exists. True when it was created."""
     if find_user(session, email) is not None:

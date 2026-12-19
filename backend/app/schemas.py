@@ -5,7 +5,13 @@ generated route returns until it has been implemented. Every model is an ApiMode
 so its JSON uses camelCase names (app/api_model.py).
 """
 
+import re
+
+from pydantic import Field, field_validator
+
 from app.api_model import ApiModel
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 class StubResponse(ApiModel):
@@ -30,3 +36,42 @@ class UserRead(ApiModel):
     id: str
     email: str
     role: str
+
+
+class SignupRequest(ApiModel):
+    """Body of POST /auth/signup: the three fields a new account needs.
+
+    Blank fields and an invalid email format are rejected here (AC-004), as a standard
+    FastAPI 422 validation error, before any handler runs.
+    """
+
+    email: str = Field(min_length=1)
+    password: str = Field(min_length=1)
+    username: str = Field(min_length=1)
+
+    @field_validator("email")
+    @classmethod
+    def _valid_email_format(cls, value: str) -> str:
+        if not _EMAIL_RE.match(value):
+            raise ValueError("Enter a valid email address.")
+        return value
+
+
+class SignupResponse(ApiModel):
+    """What POST /auth/signup returns: the signed-in session plus the new profile.
+
+    Never includes the password: AC-001 requires it is stored only as a hash and never
+    returned.
+    """
+
+    token: str
+    id: str
+    email: str
+    username: str
+
+
+class ErrorResponse(ApiModel):
+    """The body of every error an endpoint in this story returns."""
+
+    code: str
+    message: str
