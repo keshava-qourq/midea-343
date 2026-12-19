@@ -325,6 +325,64 @@
         }
       }
     },
+    "/explore": {
+      "get": {
+        "tags": [
+          "Explore"
+        ],
+        "summary": "Get Explore",
+        "description": "Recent public photos from across the network, newest first (AC-039), excluding\nphotos removed by moderation or by their owner and photos owned by banned users\n(AC-040).",
+        "operationId": "get_explore_explore_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExploreResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in to continue."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/users/{id}/ban": {
       "post": {
         "tags": [
@@ -1502,6 +1560,32 @@
         "title": "ErrorResponse",
         "description": "The body of every error an endpoint in this story returns."
       },
+      "ExploreResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoResponse"
+            },
+            "type": "array",
+            "title": "Items",
+            "default": []
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor"
+          }
+        },
+        "type": "object",
+        "title": "ExploreResponse",
+        "description": "What GET /explore returns: recent public photos from all users, newest first,\nnot limited to those the caller follows (AC-039), excluding any photo removed by\nmoderation or by its owner and any photo owned by a banned user (AC-040)."
+      },
       "FeedItem": {
         "properties": {
           "id": {
@@ -1890,6 +1974,14 @@
             "title": "Commentscount",
             "default": 0
           },
+          "comments": {
+            "items": {
+              "$ref": "#/components/schemas/CommentResponse"
+            },
+            "type": "array",
+            "title": "Comments",
+            "default": []
+          },
           "createdAt": {
             "type": "string",
             "title": "Createdat"
@@ -1915,7 +2007,7 @@
           "createdAt"
         ],
         "title": "PhotoResponse",
-        "description": "What GET /photos/{id} returns: the full-size photo with its caption, likes and\ncomments (AC-019), its processing status (AC-022), and a thumbnail once processing\nhas completed. The stored and displayed image never carries EXIF location data\n(AC-021, NFR-007). `can_delete` is True only when the caller owns the photo\n(AC-024, TC-038): a non-owner viewing the photo receives no indication they may\ndelete it."
+        "description": "What GET /photos/{id} returns: the full-size photo with its caption, likes and\ncomments (AC-019, AC-041), its processing status (AC-022), and a thumbnail once\nprocessing has completed. The stored and displayed image never carries EXIF\nlocation data (AC-021, NFR-007). `can_delete` is True only when the caller owns the\nphoto (AC-024, TC-038): a non-owner viewing the photo receives no indication they\nmay delete it. `comments` lists every comment on the photo, oldest first, so the\ndetail view can show them alongside the caption and like count (AC-041, TC-117)."
       },
       "PhotoUploadResponse": {
         "properties": {

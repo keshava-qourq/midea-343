@@ -205,13 +205,27 @@ class PublicProfileResponse(ApiModel):
     can_delete_photos: bool = False
 
 
+class CommentResponse(ApiModel):
+    """One comment on a photo: its text, its author's username (AC-034), and whether the
+    caller may delete it. `can_delete` is True only when the caller is the comment's
+    author or the photo's owner (AC-036)."""
+
+    id: str
+    photo_id: str
+    author_username: str
+    text: str
+    created_at: str
+    can_delete: bool = False
+
+
 class PhotoResponse(ApiModel):
     """What GET /photos/{id} returns: the full-size photo with its caption, likes and
-    comments (AC-019), its processing status (AC-022), and a thumbnail once processing
-    has completed. The stored and displayed image never carries EXIF location data
-    (AC-021, NFR-007). `can_delete` is True only when the caller owns the photo
-    (AC-024, TC-038): a non-owner viewing the photo receives no indication they may
-    delete it."""
+    comments (AC-019, AC-041), its processing status (AC-022), and a thumbnail once
+    processing has completed. The stored and displayed image never carries EXIF
+    location data (AC-021, NFR-007). `can_delete` is True only when the caller owns the
+    photo (AC-024, TC-038): a non-owner viewing the photo receives no indication they
+    may delete it. `comments` lists every comment on the photo, oldest first, so the
+    detail view can show them alongside the caption and like count (AC-041, TC-117)."""
 
     id: str
     owner_username: str
@@ -221,6 +235,7 @@ class PhotoResponse(ApiModel):
     thumbnail_url: str | None = None
     likes_count: int = 0
     comments_count: int = 0
+    comments: list[CommentResponse] = []
     created_at: str
     can_delete: bool = False
     liked_by_me: bool = False
@@ -230,6 +245,15 @@ class UserPhotosResponse(ApiModel):
     """What GET /users/{username}/photos returns: that user's photo grid, newest first
     (AC-016), or an empty `items` list as the empty-state when they have not uploaded
     any photos (AC-017)."""
+
+    items: list[PhotoResponse] = []
+    next_cursor: str | None = None
+
+
+class ExploreResponse(ApiModel):
+    """What GET /explore returns: recent public photos from all users, newest first,
+    not limited to those the caller follows (AC-039), excluding any photo removed by
+    moderation or by its owner and any photo owned by a banned user (AC-040)."""
 
     items: list[PhotoResponse] = []
     next_cursor: str | None = None
@@ -310,19 +334,6 @@ class CommentCreateRequest(ApiModel):
     FastAPI 422 validation error, before any handler runs (AC-035, TC-096, TC-097)."""
 
     text: str = Field(min_length=1, max_length=COMMENT_MAX_LENGTH)
-
-
-class CommentResponse(ApiModel):
-    """One comment on a photo: its text, its author's username (AC-034), and whether the
-    caller may delete it. `can_delete` is True only when the caller is the comment's
-    author or the photo's owner (AC-036)."""
-
-    id: str
-    photo_id: str
-    author_username: str
-    text: str
-    created_at: str
-    can_delete: bool = False
 
 
 class CommentListResponse(ApiModel):

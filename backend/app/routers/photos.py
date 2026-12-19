@@ -21,6 +21,7 @@ from app.errors import INVALID_PHOTO_FILE, PHOTO_DELETE_FORBIDDEN, PHOTO_NOT_FOU
 from app.models import Photo, User
 from app.schemas import (
     CAPTION_MAX_LENGTH,
+    CommentResponse,
     ErrorResponse,
     LikeToggleResponse,
     PhotoDeleteResponse,
@@ -32,6 +33,7 @@ from app.services import (
     ensure_photo_owner,
     has_liked,
     likes_count,
+    list_comments_for_photo,
     load_photo_object,
     remove_photo,
     schedule_photo_processing,
@@ -54,6 +56,19 @@ def _thumbnail_url(photo_id: str) -> str | None:
 def _to_response(
     photo: Photo, owner: User, db: DbSession, viewer: User | None = None
 ) -> PhotoResponse:
+    comments = list_comments_for_photo(db, photo.id)
+    comment_responses = [
+        CommentResponse(
+            id=comment.id,
+            photo_id=comment.photo_id,
+            author_username=comment.author.username or comment.author.email,
+            text=comment.text,
+            created_at=comment.created_at.isoformat(),
+            can_delete=viewer is not None
+            and (str(comment.author_id) == str(viewer.id) or str(photo.owner_id) == str(viewer.id)),
+        )
+        for comment in comments
+    ]
     return PhotoResponse(
         id=photo.id,
         owner_username=owner.username or owner.email,
@@ -62,7 +77,8 @@ def _to_response(
         photo_url=_photo_url(photo.id),
         thumbnail_url=_thumbnail_url(photo.id) if photo.thumbnail_key else None,
         likes_count=likes_count(db, photo.id),
-        comments_count=0,
+        comments_count=len(comment_responses),
+        comments=comment_responses,
         created_at=photo.created_at.isoformat(),
         can_delete=viewer is not None and str(viewer.id) == str(photo.owner_id),
         liked_by_me=viewer is not None and has_liked(db, photo.id, viewer.id),

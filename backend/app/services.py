@@ -594,6 +594,31 @@ def feed_photos_page(
     return page, next_cursor
 
 
+EXPLORE_PAGE_SIZE = 20
+"""How many photos GET /explore returns per page, newest first (AC-039)."""
+
+
+def explore_photos_page(db: DbSession, cursor: str | None) -> tuple[list[Photo], str | None]:
+    """Up to EXPLORE_PAGE_SIZE recent public photos from across the network, newest
+    first (AC-039): not limited to users the caller follows. Excludes photos owned by a
+    banned user (AC-040); a photo removed by moderation or by its owner is already gone
+    from the photos table (remove_photo), so it is excluded without any extra check."""
+    query = select(Photo).join(User, Photo.owner_id == User.id).where(User.banned.is_(False))
+    position = decode_photo_cursor(cursor) if cursor else None
+    if position is not None:
+        created_at, photo_id = position
+        query = query.where(
+            (Photo.created_at < created_at)
+            | ((Photo.created_at == created_at) & (Photo.id < photo_id))
+        )
+    query = query.order_by(Photo.created_at.desc(), Photo.id.desc()).limit(EXPLORE_PAGE_SIZE + 1)
+    rows = list(db.scalars(query))
+    has_more = len(rows) > EXPLORE_PAGE_SIZE
+    page = rows[:EXPLORE_PAGE_SIZE]
+    next_cursor = encode_photo_cursor(page[-1]) if has_more and page else None
+    return page, next_cursor
+
+
 def encode_photo_cursor(photo: Photo) -> str:
     """An opaque cursor naming `photo`'s position in the newest-first order, so the next
     page of GET /users/{username}/photos can resume right after it."""

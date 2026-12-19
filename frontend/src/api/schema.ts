@@ -149,6 +149,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/explore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Explore
+         * @description Recent public photos from across the network, newest first (AC-039), excluding
+         *     photos removed by moderation or by their owner and photos owned by banned users
+         *     (AC-040).
+         */
+        get: operations["get_explore_explore_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/users/{id}/ban": {
         parameters: {
             query?: never;
@@ -610,6 +632,21 @@ export interface components {
             message: string;
         };
         /**
+         * ExploreResponse
+         * @description What GET /explore returns: recent public photos from all users, newest first,
+         *     not limited to those the caller follows (AC-039), excluding any photo removed by
+         *     moderation or by its owner and any photo owned by a banned user (AC-040).
+         */
+        ExploreResponse: {
+            /**
+             * Items
+             * @default []
+             */
+            items: components["schemas"]["PhotoResponse"][];
+            /** Nextcursor */
+            nextCursor?: string | null;
+        };
+        /**
          * FeedItem
          * @description One photo in the home feed (AC-028): the photo, its caption, its uploader, and
          *     like and comment controls.
@@ -827,11 +864,12 @@ export interface components {
         /**
          * PhotoResponse
          * @description What GET /photos/{id} returns: the full-size photo with its caption, likes and
-         *     comments (AC-019), its processing status (AC-022), and a thumbnail once processing
-         *     has completed. The stored and displayed image never carries EXIF location data
-         *     (AC-021, NFR-007). `can_delete` is True only when the caller owns the photo
-         *     (AC-024, TC-038): a non-owner viewing the photo receives no indication they may
-         *     delete it.
+         *     comments (AC-019, AC-041), its processing status (AC-022), and a thumbnail once
+         *     processing has completed. The stored and displayed image never carries EXIF
+         *     location data (AC-021, NFR-007). `can_delete` is True only when the caller owns the
+         *     photo (AC-024, TC-038): a non-owner viewing the photo receives no indication they
+         *     may delete it. `comments` lists every comment on the photo, oldest first, so the
+         *     detail view can show them alongside the caption and like count (AC-041, TC-117).
          */
         PhotoResponse: {
             /** Id */
@@ -856,6 +894,11 @@ export interface components {
              * @default 0
              */
             commentsCount: number;
+            /**
+             * Comments
+             * @default []
+             */
+            comments: components["schemas"]["CommentResponse"][];
             /** Createdat */
             createdAt: string;
             /**
@@ -1275,6 +1318,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FeedResponse"];
+                };
+            };
+            /** @description Sign in to continue. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_explore_explore_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExploreResponse"];
                 };
             };
             /** @description Sign in to continue. */
