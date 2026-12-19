@@ -1337,6 +1337,73 @@
         ]
       }
     },
+    "/reports": {
+      "post": {
+        "tags": [
+          "Reports"
+        ],
+        "summary": "Report Item",
+        "description": "Report the photo or comment named by `body`, adding it to the admin moderation\nqueue (AC-045); reporting the same item again returns `already_reported=True`\ninstead of creating a duplicate (AC-046).",
+        "operationId": "report_item_reports_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This comment does not exist or has already been deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You cannot report your own photo or comment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -2168,6 +2235,109 @@
         ],
         "title": "PublicProfileResponse",
         "description": "What GET /users/{username} returns: the public profile anyone may view (AC-016),\nan empty bio and the default placeholder avatar when neither has ever been set\n(AC-017), and `can_edit_profile`/`can_delete_photos` set True only when the caller\nis signed in as this same user viewing their own profile (AC-018, TC-065, TC-066)."
+      },
+      "ReportCreateRequest": {
+        "properties": {
+          "photoId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photoid"
+          },
+          "commentId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commentid"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "title": "ReportCreateRequest",
+        "description": "Body of POST /reports: the single photo or comment being reported, and an\noptional reason (AC-045). Exactly one of `photo_id` and `comment_id` must be given;\ngiving both or neither is rejected here, as a standard FastAPI 422 validation\nerror, before any handler runs."
+      },
+      "ReportResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "targetType": {
+            "type": "string",
+            "title": "Targettype"
+          },
+          "photoId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photoid"
+          },
+          "commentId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commentid"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "alreadyReported": {
+            "type": "boolean",
+            "title": "Alreadyreported",
+            "default": false
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "Report recorded. Thank you."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "targetType"
+        ],
+        "title": "ReportResponse",
+        "description": "What POST /reports returns: the recorded report, with `already_reported` False\nand a confirmation message the first time the caller reports this item (AC-045),\nand True with a message saying so, with no new report created, on a later report of\nthe same item by the same caller (AC-046)."
       },
       "SignupRequest": {
         "properties": {

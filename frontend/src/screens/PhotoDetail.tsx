@@ -50,10 +50,11 @@ export default function Screen() {
   const [draft, setDraft] = React.useState("");
   const [fieldError, setFieldError] = React.useState("");
   const [posting, setPosting] = React.useState(false);
-  const [reportFor, setReportFor] = React.useState(null);
-  const [reason, setReason] = React.useState("");
-  const [reasonError, setReasonError] = React.useState("");
-  const [reported, setReported] = React.useState({});
+  const [reportTarget, setReportTarget] = React.useState(null); // { type: "photo" | "comment", id }
+  const [reportReason, setReportReason] = React.useState("");
+  const [reportSubmitting, setReportSubmitting] = React.useState(false);
+  const [reportError, setReportError] = React.useState("");
+  const [reportResults, setReportResults] = React.useState({}); // `${type}:${id}` -> ReportResponse
   const [commentConfirm, setCommentConfirm] = React.useState(null);
   const [commentDeleteError, setCommentDeleteError] = React.useState("");
   const [deletingCommentId, setDeletingCommentId] = React.useState(null);
@@ -129,20 +130,21 @@ export default function Screen() {
   }, [toast]);
 
   React.useEffect(() => {
-    if (!reportFor && !confirm) return;
+    if (!reportTarget && !confirm) return;
     const onKey = (e) => {
       if (e.key === "Escape") {
-        setReportFor(null);
+        setReportTarget(null);
         setConfirm(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [reportFor, confirm]);
+  }, [reportTarget, confirm]);
 
   React.useEffect(() => {
-    if (reportFor && !reported[reportFor] && reasonRef.current) reasonRef.current.focus();
-  }, [reportFor, reported]);
+    const key = reportTarget ? reportTarget.type + ":" + reportTarget.id : null;
+    if (reportTarget && !reportResults[key] && reasonRef.current) reasonRef.current.focus();
+  }, [reportTarget, reportResults]);
 
   const toggleLike = async () => {
     if (!photo || liking) return;
@@ -189,17 +191,28 @@ export default function Screen() {
     setToast("Comment posted.");
   };
 
-  const sendReport = (e) => {
+  const sendReport = async (e) => {
     e.preventDefault();
-    if (!reason) {
-      setReasonError("Pick a reason so the moderators know what to look for.");
+    if (!reportTarget) return;
+    setReportSubmitting(true);
+    setReportError("");
+    const body =
+      reportTarget.type === "photo"
+        ? { photoId: reportTarget.id, reason: reportReason || undefined }
+        : { commentId: reportTarget.id, reason: reportReason || undefined };
+    const { data, error } = await api.POST("/reports", { body });
+    setReportSubmitting(false);
+    if (error) {
+      setReportError(error.message ?? "This report could not be sent.");
       return;
     }
-    setReported((r) => Object.assign({}, r, { [reportFor]: "18 Dec 2026" }));
-    setToast("Report sent. It is in the moderation queue.");
-    setReportFor(null);
-    setReason("");
-    setReasonError("");
+    const key = reportTarget.type + ":" + reportTarget.id;
+    setReportResults((r) => Object.assign({}, r, { [key]: data }));
+    if (!data.alreadyReported) {
+      setToast(data.message ?? "Report sent. It is in the moderation queue.");
+      setReportTarget(null);
+    }
+    setReportReason("");
   };
 
   const removeComment = async (id) => {
@@ -347,8 +360,89 @@ export default function Screen() {
               <Trash size={14} aria-hidden="true" /> Delete photo
             </Button>
           ) : null}
+          {!photo.canDelete ? (
+            <Button
+              data-testid="report-photo-btn"
+              variant="secondary"
+              onClick={() => {
+                setReportTarget({ type: "photo", id: photo.id });
+                setReportError("");
+              }}
+              style={{ borderRadius: 1, borderColor: LINE }}
+            >
+              <AlertCircle size={14} aria-hidden="true" /> Report photo
+            </Button>
+          ) : null}
         </div>
       </header>
+
+      {reportTarget && reportTarget.type === "photo" ? (
+        <div
+          className="mv-in mt-4 p-4"
+          style={Object.assign({}, card, { borderColor: FG })}
+          role="dialog"
+          aria-label="Report photo"
+        >
+          {reportResults["photo:" + reportTarget.id] ? (
+            <div>
+              <p style={{ fontSize: 14 }}>{reportResults["photo:" + reportTarget.id].message}</p>
+              <Button
+                variant="secondary"
+                className="mt-2"
+                style={{ borderRadius: 1 }}
+                onClick={() => setReportTarget(null)}
+              >
+                Close
+              </Button>
+            </div>
+          ) : (
+            <form onSubmit={sendReport} noValidate>
+              <Label htmlFor="reason-photo" style={{ fontSize: 12 }}>
+                Why are you reporting this photo? (optional)
+              </Label>
+              <Select
+                id="reason-photo"
+                ref={reasonRef}
+                value={reportReason}
+                onChange={(e) => setReportReason(e.target.value)}
+                className="mt-2"
+                style={{ borderRadius: 1, borderColor: LINE, fontSize: 14 }}
+              >
+                <option value="">No reason given</option>
+                {REASONS.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </Select>
+              {reportError ? (
+                <p role="alert" className="mt-2 flex items-center gap-2" style={{ fontSize: 12 }}>
+                  <AlertCircle size={14} aria-hidden="true" /> {reportError}
+                </p>
+              ) : null}
+              <div className="mt-3 flex gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  style={{ borderRadius: 1 }}
+                  disabled={reportSubmitting}
+                  onClick={() => setReportTarget(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  data-testid="send-report-btn"
+                  type="submit"
+                  style={{ borderRadius: 1 }}
+                  disabled={reportSubmitting}
+                >
+                  {reportSubmitting ? "Sending…" : "Send report"}
+                </Button>
+              </div>
+            </form>
+          )}
+        </div>
+      ) : null}
 
       {confirm ? (
         <div
@@ -611,7 +705,7 @@ export default function Screen() {
                         {c.text}
                       </p>
                       <div className="flex flex-wrap items-center gap-3">
-                        {reported[c.id] ? (
+                        {reportResults["comment:" + c.id] ? (
                           <span
                             className="flex items-center gap-1 rounded-full px-3 py-1"
                             style={{ fontSize: 12, backgroundColor: FILL }}
@@ -624,9 +718,9 @@ export default function Screen() {
                             className="underline underline-offset-2"
                             style={{ fontSize: 12, color: MUTED, minHeight: 44, paddingRight: 4 }}
                             onClick={() => {
-                              setReportFor(c.id);
+                              setReportTarget({ type: "comment", id: c.id });
                               setCommentConfirm(null);
-                              setReasonError("");
+                              setReportError("");
                             }}
                           >
                             Report comment
@@ -638,7 +732,7 @@ export default function Screen() {
                             style={{ fontSize: 12, color: MUTED, minHeight: 44, paddingInline: 4 }}
                             onClick={() => {
                               setCommentConfirm(c.id);
-                              setReportFor(null);
+                              setReportTarget(null);
                               setCommentDeleteError("");
                             }}
                           >
@@ -688,25 +782,26 @@ export default function Screen() {
                         </div>
                       ) : null}
 
-                      {reportFor === c.id ? (
+                      {reportTarget &&
+                      reportTarget.type === "comment" &&
+                      reportTarget.id === c.id ? (
                         <div
                           className="mv-in mt-1 p-3"
                           style={Object.assign({}, card, { borderColor: FG })}
                           role="dialog"
                           aria-label={"Report comment by " + c.authorUsername}
                         >
-                          {reported[c.id] ? (
+                          {reportResults["comment:" + c.id] ? (
                             <div>
                               <p style={{ fontSize: 14 }}>
-                                You reported this comment on {reported[c.id]}. It is already in the
-                                moderation queue, so there is nothing else to do.
+                                {reportResults["comment:" + c.id].message}
                               </p>
                               <Button
                                 size="sm"
                                 variant="secondary"
                                 className="mt-2"
                                 style={{ borderRadius: 1 }}
-                                onClick={() => setReportFor(null)}
+                                onClick={() => setReportTarget(null)}
                               >
                                 Close
                               </Button>
@@ -714,31 +809,30 @@ export default function Screen() {
                           ) : (
                             <form onSubmit={sendReport} noValidate>
                               <Label htmlFor={"reason-" + c.id} style={{ fontSize: 12 }}>
-                                Why are you reporting this comment?
+                                Why are you reporting this comment? (optional)
                               </Label>
                               <Select
                                 id={"reason-" + c.id}
                                 ref={reasonRef}
-                                value={reason}
-                                onChange={(e) => setReason(e.target.value)}
-                                aria-describedby={reasonError ? "reason-error-" + c.id : undefined}
+                                value={reportReason}
+                                onChange={(e) => setReportReason(e.target.value)}
                                 className="mt-2"
                                 style={{ borderRadius: 1, borderColor: LINE, fontSize: 14 }}
                               >
-                                <option value="">Choose a reason</option>
+                                <option value="">No reason given</option>
                                 {REASONS.map((r) => (
                                   <option key={r} value={r}>
                                     {r}
                                   </option>
                                 ))}
                               </Select>
-                              {reasonError ? (
+                              {reportError ? (
                                 <p
-                                  id={"reason-error-" + c.id}
+                                  role="alert"
                                   className="mt-2 flex items-center gap-2"
                                   style={{ fontSize: 12 }}
                                 >
-                                  <AlertCircle size={14} aria-hidden="true" /> {reasonError}
+                                  <AlertCircle size={14} aria-hidden="true" /> {reportError}
                                 </p>
                               ) : null}
                               <div className="mt-3 flex gap-2">
@@ -747,12 +841,19 @@ export default function Screen() {
                                   type="button"
                                   variant="secondary"
                                   style={{ borderRadius: 1 }}
-                                  onClick={() => setReportFor(null)}
+                                  disabled={reportSubmitting}
+                                  onClick={() => setReportTarget(null)}
                                 >
                                   Cancel
                                 </Button>
-                                <Button size="sm" type="submit" style={{ borderRadius: 1 }}>
-                                  Send report
+                                <Button
+                                  data-testid="send-report-btn"
+                                  size="sm"
+                                  type="submit"
+                                  style={{ borderRadius: 1 }}
+                                  disabled={reportSubmitting}
+                                >
+                                  {reportSubmitting ? "Sending…" : "Send report"}
                                 </Button>
                               </div>
                             </form>

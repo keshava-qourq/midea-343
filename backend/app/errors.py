@@ -124,3 +124,11 @@ COMMENT_DELETE_FORBIDDEN = ApiError(
 )
 """Returned by DELETE /comments/{id} when the caller is neither the comment's author nor
 the photo's owner (AC-036, TC-102)."""
+
+CANNOT_REPORT_OWN_CONTENT = ApiError(
+    code="CANNOT_REPORT_OWN_CONTENT",
+    status=403,
+    message="You cannot report your own photo or comment.",
+)
+"""Returned by POST /reports when the caller created the photo or comment they are
+trying to report (TC-130, TC-131)."""

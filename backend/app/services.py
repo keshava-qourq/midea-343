@@ -25,17 +25,19 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
 from app.errors import (
+    CANNOT_REPORT_OWN_CONTENT,
     COMMENT_DELETE_FORBIDDEN,
     COMMENT_NOT_FOUND,
     INVALID_AVATAR_FILE,
     INVALID_PHOTO_FILE,
     NOT_FOLLOWING,
     PHOTO_DELETE_FORBIDDEN,
+    PHOTO_NOT_FOUND,
     USER_NOT_FOUND,
     ApiError,
     ApiException,
 )
-from app.models import Comment, Follow, Like, Notification, Photo, User
+from app.models import Comment, Follow, Like, Notification, Photo, Report, User
 
 SERVICES = {
     "redis-queue": "REDIS_URL",
@@ -761,6 +763,87 @@ def build_password_reset_link(token: str) -> str:
     with the single-use token it submits to POST /auth/password-reset/confirm."""
     base = os.getenv("PASSWORD_RESET_URL_BASE", "http://localhost:5173/reset-password")
     return f"{base.rstrip('/')}?token={token}"
+
+
+REPORT_TARGET_PHOTO = "photo"
+REPORT_TARGET_COMMENT = "comment"
+
+
+def get_report_target_photo(db: DbSession, photo_id: str) -> Photo:
+    """The photo named by `photo_id`, or raises PHOTO_NOT_FOUND (AC-045)."""
+    photo = db.get(Photo, photo_id)
+    if photo is None:
+        raise ApiException(PHOTO_NOT_FOUND)
+    return photo
+
+
+def get_report_target_comment(db: DbSession, comment_id: str) -> Comment:
+    """The comment named by `comment_id`, or raises COMMENT_NOT_FOUND (AC-045)."""
+    comment = db.get(Comment, comment_id)
+    if comment is None:
+        raise ApiException(COMMENT_NOT_FOUND)
+    return comment
+
+
+def ensure_not_own_content(owner_id: str, reporter: User) -> None:
+    """Raises CANNOT_REPORT_OWN_CONTENT when `reporter` authored the item being
+    reported (TC-130, TC-131): enforced here so the rule holds even if a caller
+    bypasses the screen."""
+    if str(owner_id) == str(reporter.id):
+        raise ApiException(CANNOT_REPORT_OWN_CONTENT)
+
+
+def find_existing_report(
+    db: DbSession, reporter: User, *, photo_id: str | None, comment_id: str | None
+) -> Report | None:
+    """The reporter's earlier report of this same photo or comment, when there is one
+    (AC-046)."""
+    if photo_id is not None:
+        return db.scalar(
+            select(Report).where(Report.reporter_id == reporter.id, Report.photo_id == photo_id)
+        )
+    return db.scalar(
+        select(Report).where(Report.reporter_id == reporter.id, Report.comment_id == comment_id)
+    )
+
+
+def create_report(
+    db: DbSession,
+    reporter: User,
+    *,
+    target_type: str,
+    photo_id: str | None,
+    comment_id: str | None,
+    reason: str | None,
+) -> tuple[Report, bool]:
+    """Record a report of the given photo or comment by `reporter` (AC-045), returning
+    `(report, already_reported)`. When `reporter` already reported this same item, the
+    existing report is returned unchanged and `already_reported` is True (AC-046): no
+    duplicate row is created, even under a race, thanks to the unique index the
+    migration adds."""
+    existing = find_existing_report(db, reporter, photo_id=photo_id, comment_id=comment_id)
+    if existing is not None:
+        return existing, True
+    report = Report(
+        id=str(uuid4()),
+        reporter_id=reporter.id,
+        target_type=target_type,
+        photo_id=photo_id,
+        comment_id=comment_id,
+        reason=reason,
+        created_at=datetime.now(UTC),
+    )
+    db.add(report)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = find_existing_report(db, reporter, photo_id=photo_id, comment_id=comment_id)
+        if existing is not None:
+            return existing, True
+        raise
+    db.refresh(report)
+    return report, False
 
 
 def send_password_reset_email(to_email: str, token: str) -> None:

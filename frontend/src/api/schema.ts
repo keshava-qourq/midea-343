@@ -494,6 +494,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report Item
+         * @description Report the photo or comment named by `body`, adding it to the admin moderation
+         *     queue (AC-045); reporting the same item again returns `already_reported=True`
+         *     instead of creating a duplicate (AC-046).
+         */
+        post: operations["report_item_reports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -1005,6 +1027,50 @@ export interface components {
              * @default false
              */
             canDeletePhotos: boolean;
+        };
+        /**
+         * ReportCreateRequest
+         * @description Body of POST /reports: the single photo or comment being reported, and an
+         *     optional reason (AC-045). Exactly one of `photo_id` and `comment_id` must be given;
+         *     giving both or neither is rejected here, as a standard FastAPI 422 validation
+         *     error, before any handler runs.
+         */
+        ReportCreateRequest: {
+            /** Photoid */
+            photoId?: string | null;
+            /** Commentid */
+            commentId?: string | null;
+            /** Reason */
+            reason?: string | null;
+        };
+        /**
+         * ReportResponse
+         * @description What POST /reports returns: the recorded report, with `already_reported` False
+         *     and a confirmation message the first time the caller reports this item (AC-045),
+         *     and True with a message saying so, with no new report created, on a later report of
+         *     the same item by the same caller (AC-046).
+         */
+        ReportResponse: {
+            /** Id */
+            id: string;
+            /** Targettype */
+            targetType: string;
+            /** Photoid */
+            photoId?: string | null;
+            /** Commentid */
+            commentId?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Alreadyreported
+             * @default false
+             */
+            alreadyReported: boolean;
+            /**
+             * Message
+             * @default Report recorded. Thank you.
+             */
+            message: string;
         };
         /**
          * SignupRequest
@@ -2046,6 +2112,57 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    report_item_reports_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportResponse"];
+                };
+            };
+            /** @description You cannot report your own photo or comment. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description This comment does not exist or has already been deleted. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

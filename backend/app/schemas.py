@@ -394,3 +394,40 @@ class UserSearchResponse(ApiModel):
 
     items: list[UserSearchResult] = []
     empty_state_message: str | None = None
+
+
+REPORT_REASON_MAX_LENGTH = 500
+"""The longest reason POST /reports accepts (AC-045); longer is a 422 validation error
+before any handler runs."""
+
+
+class ReportCreateRequest(ApiModel):
+    """Body of POST /reports: the single photo or comment being reported, and an
+    optional reason (AC-045). Exactly one of `photo_id` and `comment_id` must be given;
+    giving both or neither is rejected here, as a standard FastAPI 422 validation
+    error, before any handler runs."""
+
+    photo_id: str | None = None
+    comment_id: str | None = None
+    reason: str | None = Field(default=None, max_length=REPORT_REASON_MAX_LENGTH)
+
+    @model_validator(mode="after")
+    def _exactly_one_target(self) -> "ReportCreateRequest":
+        if (self.photo_id is None) == (self.comment_id is None):
+            raise ValueError("Report exactly one photo or one comment, not both or neither.")
+        return self
+
+
+class ReportResponse(ApiModel):
+    """What POST /reports returns: the recorded report, with `already_reported` False
+    and a confirmation message the first time the caller reports this item (AC-045),
+    and True with a message saying so, with no new report created, on a later report of
+    the same item by the same caller (AC-046)."""
+
+    id: str
+    target_type: str
+    photo_id: str | None = None
+    comment_id: str | None = None
+    reason: str | None = None
+    already_reported: bool = False
+    message: str = "Report recorded. Thank you."
