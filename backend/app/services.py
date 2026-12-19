@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session as DbSession
 from app.errors import (
     INVALID_AVATAR_FILE,
     INVALID_PHOTO_FILE,
+    PHOTO_DELETE_FORBIDDEN,
     USER_NOT_FOUND,
     ApiError,
     ApiException,
@@ -91,6 +92,15 @@ def load_photo_object(key: str) -> bytes:
         body = _s3_client().get_object(Bucket=_PHOTOS_S3_BUCKET, Key=key)["Body"]
         return body.read()
     return (_PHOTO_STORAGE_DIR / key).read_bytes()
+
+
+def delete_photo_object(key: str) -> None:
+    """Remove the object stored under `key` by `store_photo_object` (AC-023); a no-op
+    when it is already gone, so a retried or already-finished delete never raises."""
+    if _PHOTOS_S3_BUCKET:
+        _s3_client().delete_object(Bucket=_PHOTOS_S3_BUCKET, Key=key)
+        return
+    (_PHOTO_STORAGE_DIR / key).unlink(missing_ok=True)
 
 
 def _validate_image_upload(
@@ -199,6 +209,26 @@ def schedule_photo_processing(db: DbSession, photo_id: str) -> None:
     """Start process_photo in the background, so POST /photos returns right away
     (NFR-008) and the caller polls GET /photos/{id} for completion (AC-022)."""
     threading.Thread(target=process_photo, args=(db, photo_id), daemon=True).start()
+
+
+def ensure_photo_owner(photo: Photo, user: User) -> None:
+    """Raises PHOTO_DELETE_FORBIDDEN unless `user` owns `photo` (AC-024): only the
+    author of a photo may delete it, enforced here so the rule holds even if a caller
+    bypasses the screen."""
+    if str(photo.owner_id) != str(user.id):
+        raise ApiException(PHOTO_DELETE_FORBIDDEN)
+
+
+def remove_photo(db: DbSession, photo: Photo) -> None:
+    """Permanently remove `photo`: its stored original and thumbnail (when it has one),
+    and its row, so it no longer appears in any grid, feed, or explore page (AC-023).
+    No Like or Comment rows exist in this schema yet, so there is nothing else to
+    cascade; once those entities exist, deleting here must remove their rows too."""
+    delete_photo_object(photo.original_key)
+    if photo.thumbnail_key:
+        delete_photo_object(photo.thumbnail_key)
+    db.delete(photo)
+    db.commit()
 
 
 USER_PHOTOS_PAGE_SIZE = 20

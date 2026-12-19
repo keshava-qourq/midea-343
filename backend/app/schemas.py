@@ -190,7 +190,9 @@ class PhotoResponse(ApiModel):
     """What GET /photos/{id} returns: the full-size photo with its caption, likes and
     comments (AC-019), its processing status (AC-022), and a thumbnail once processing
     has completed. The stored and displayed image never carries EXIF location data
-    (AC-021, NFR-007)."""
+    (AC-021, NFR-007). `can_delete` is True only when the caller owns the photo
+    (AC-024, TC-038): a non-owner viewing the photo receives no indication they may
+    delete it."""
 
     id: str
     owner_username: str
@@ -201,6 +203,7 @@ class PhotoResponse(ApiModel):
     likes_count: int = 0
     comments_count: int = 0
     created_at: str
+    can_delete: bool = False
 
 
 class UserPhotosResponse(ApiModel):
@@ -210,3 +213,12 @@ class UserPhotosResponse(ApiModel):
 
     items: list[PhotoResponse] = []
     next_cursor: str | None = None
+
+
+class PhotoDeleteResponse(ApiModel):
+    """What DELETE /photos/{id} returns once the photo, its thumbnail, and its likes and
+    comments are removed and it no longer appears in any grid, feed, or explore page
+    (AC-023)."""
+
+    id: str
+    message: str = "Photo deleted."

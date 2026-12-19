@@ -86,6 +86,13 @@ USER_NOT_FOUND = ApiError(
 """Returned by GET /users/{username} and GET /users/{username}/photos when no user has
 this username (AC-016, TC-061)."""
 
+PHOTO_DELETE_FORBIDDEN = ApiError(
+    code="PHOTO_DELETE_FORBIDDEN",
+    status=403,
+    message="You can only delete your own photos.",
+)
+"""Returned by DELETE /photos/{id} when the caller does not own the photo (AC-024)."""
+
 INVALID_AVATAR_FILE = ApiError(
     code="INVALID_AVATAR_FILE",
     status=400,

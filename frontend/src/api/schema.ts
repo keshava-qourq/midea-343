@@ -203,7 +203,13 @@ export interface paths {
         get: operations["get_photo_photos__id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete Photo
+         * @description Remove the photo named by `id` along with its thumbnail, likes and comments, so
+         *     it no longer appears in any grid, feed, or explore page (AC-023); forbidden for
+         *     anyone other than its owner (AC-024).
+         */
+        delete: operations["delete_photo_photos__id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -483,11 +489,28 @@ export interface components {
             message: string;
         };
         /**
+         * PhotoDeleteResponse
+         * @description What DELETE /photos/{id} returns once the photo, its thumbnail, and its likes and
+         *     comments are removed and it no longer appears in any grid, feed, or explore page
+         *     (AC-023).
+         */
+        PhotoDeleteResponse: {
+            /** Id */
+            id: string;
+            /**
+             * Message
+             * @default Photo deleted.
+             */
+            message: string;
+        };
+        /**
          * PhotoResponse
          * @description What GET /photos/{id} returns: the full-size photo with its caption, likes and
          *     comments (AC-019), its processing status (AC-022), and a thumbnail once processing
          *     has completed. The stored and displayed image never carries EXIF location data
-         *     (AC-021, NFR-007).
+         *     (AC-021, NFR-007). `can_delete` is True only when the caller owns the photo
+         *     (AC-024, TC-038): a non-owner viewing the photo receives no indication they may
+         *     delete it.
          */
         PhotoResponse: {
             /** Id */
@@ -514,6 +537,11 @@ export interface components {
             commentsCount: number;
             /** Createdat */
             createdAt: string;
+            /**
+             * Candelete
+             * @default false
+             */
+            canDelete: boolean;
         };
         /**
          * PhotoUploadResponse
@@ -981,6 +1009,55 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PhotoResponse"];
+                };
+            };
+            /** @description This photo does not exist or is no longer available. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_photo_photos__id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoDeleteResponse"];
+                };
+            };
+            /** @description You can only delete your own photos. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description This photo does not exist or is no longer available. */

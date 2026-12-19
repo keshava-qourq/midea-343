@@ -1,27 +1,17 @@
 // @ts-nocheck -- generated from the approved design under its JS runtime contract; not hand-written TypeScript.
 
 import React from "react";
+import { useSearchParams } from "react-router-dom";
 
 import * as UI from "@/lib/ui";
 import { Icons } from "@/lib/icons";
 import { brand } from "@/lib/brand";
 import { useNavigate } from "@/lib/navigate";
+import { api } from "@/api/client";
 
 const { Button, Textarea, Label, Select, Avatar, Stat, Empty } = UI;
 
 const { Check, ChevronRight, Trash, AlertCircle, CheckCircle } = Icons;
-
-const PHOTO = {
-  id: "ph_8f21",
-  file: "jotunheimen-night.jpg",
-  caption:
-    "Clear night over Jotunheimen. Stood on the ridge until my hands stopped working, then stayed ten minutes more.",
-  owner: { name: "Mara Vangen", handle: "mara.v" },
-  posted: "16 Dec 2026, 14:22",
-  src: "https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=1100&q=70",
-  dims: "2048 × 2560",
-  size: "2.1 MB",
-};
 
 const COMMENTS = [
   {
@@ -40,49 +30,6 @@ const COMMENTS = [
     when: "4 hours ago",
     mine: false,
   },
-  {
-    id: "c_86",
-    name: "Sofie Brandt",
-    handle: "sofieb",
-    body: "I walked that path on Tuesday and missed the whole sky.",
-    when: "6 hours ago",
-    mine: false,
-  },
-  {
-    id: "c_84",
-    name: "Mara Vangen",
-    handle: "mara.v",
-    body: "Shot it at dusk, about ten past four, tripod on a rock.",
-    when: "7 hours ago",
-    mine: true,
-  },
-  {
-    id: "c_80",
-    name: "Tomás Herrera",
-    handle: "t.herrera",
-    body: "Printing this one for the studio wall if you ever sell it.",
-    when: "Yesterday",
-    mine: false,
-  },
-];
-
-const OLDER = [
-  {
-    id: "c_72",
-    name: "Ida Løvgren",
-    handle: "idalov",
-    body: "Third time I have come back to this one today.",
-    when: "2 days ago",
-    mine: false,
-  },
-  {
-    id: "c_70",
-    name: "Mikkel Overgaard",
-    handle: "mikkelo",
-    body: "Cold just looking at it. Worth the hands.",
-    when: "2 days ago",
-    mine: false,
-  },
 ];
 
 const REASONS = [
@@ -97,6 +44,9 @@ const LIMIT = 280;
 
 export default function Screen() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const photoId = searchParams.get("id");
+
   const FG = brand.primaryColor;
   const MUTED = brand.neutralColor;
   const BG = brand.backgroundColor;
@@ -104,10 +54,13 @@ export default function Screen() {
   const LINE = brand.neutralColor + "40";
   const FILL = brand.neutralColor + "14";
 
+  const [status, setStatus] = React.useState("loading"); // loading | ready | error
+  const [loadError, setLoadError] = React.useState("");
+  const [photo, setPhoto] = React.useState(null);
+
   const [liked, setLiked] = React.useState(false);
-  const [likes, setLikes] = React.useState(143);
+  const [likes, setLikes] = React.useState(0);
   const [comments, setComments] = React.useState(COMMENTS);
-  const [older, setOlder] = React.useState("idle");
   const [draft, setDraft] = React.useState("");
   const [fieldError, setFieldError] = React.useState("");
   const [posting, setPosting] = React.useState(false);
@@ -115,30 +68,47 @@ export default function Screen() {
   const [reason, setReason] = React.useState("");
   const [reasonError, setReasonError] = React.useState("");
   const [reported, setReported] = React.useState({});
-  const [confirm, setConfirm] = React.useState(null);
-  const [phase, setPhase] = React.useState("ready");
+  const [commentConfirm, setCommentConfirm] = React.useState(null);
+
+  const [confirm, setConfirm] = React.useState(false);
+  const [deleteStatus, setDeleteStatus] = React.useState("idle"); // idle | deleting | error | done
+  const [deleteError, setDeleteError] = React.useState("");
+
   const [img, setImg] = React.useState("loading");
   const [attempt, setAttempt] = React.useState(0);
-  const [synced, setSynced] = React.useState("4 minutes ago");
-  const [syncing, setSyncing] = React.useState(false);
   const [toast, setToast] = React.useState("");
 
   const reasonRef = React.useRef(null);
 
   React.useEffect(() => {
-    if (phase !== "deleting") return;
-    const t = setTimeout(() => setPhase("removed"), 700);
-    return () => clearTimeout(t);
-  }, [phase]);
-
-  React.useEffect(() => {
-    if (older !== "loading") return;
-    const t = setTimeout(() => {
-      setComments((c) => c.concat(OLDER));
-      setOlder("done");
-    }, 600);
-    return () => clearTimeout(t);
-  }, [older]);
+    let cancelled = false;
+    if (!photoId) {
+      setStatus("error");
+      setLoadError("No photo was requested.");
+      return undefined;
+    }
+    (async () => {
+      setStatus("loading");
+      setLoadError("");
+      const { data, error } = await api.GET("/photos/{id}", {
+        params: { path: { id: photoId } },
+      });
+      if (cancelled) return;
+      if (error) {
+        setStatus("error");
+        setLoadError(error.message ?? "This photo could not be loaded.");
+        return;
+      }
+      setPhoto(data);
+      setLikes(data.likesCount ?? 0);
+      setImg("loading");
+      setAttempt((a) => a + 1);
+      setStatus("ready");
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [photoId]);
 
   React.useEffect(() => {
     if (!posting) return;
@@ -146,8 +116,8 @@ export default function Screen() {
       setComments((c) => [
         {
           id: "c_" + (100 + c.length),
-          name: "Mara Vangen",
-          handle: "mara.v",
+          name: photo?.ownerUsername ?? "you",
+          handle: photo?.ownerUsername ?? "you",
           body: draft.trim(),
           when: "Just now",
           mine: true,
@@ -159,16 +129,7 @@ export default function Screen() {
       setToast("Comment posted.");
     }, 450);
     return () => clearTimeout(t);
-  }, [posting, draft]);
-
-  React.useEffect(() => {
-    if (!syncing) return;
-    const t = setTimeout(() => {
-      setSyncing(false);
-      setSynced("just now");
-    }, 550);
-    return () => clearTimeout(t);
-  }, [syncing]);
+  }, [posting, draft, photo]);
 
   React.useEffect(() => {
     if (!toast) return;
@@ -181,7 +142,7 @@ export default function Screen() {
     const onKey = (e) => {
       if (e.key === "Escape") {
         setReportFor(null);
-        setConfirm(null);
+        setConfirm(false);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -231,8 +192,23 @@ export default function Screen() {
 
   const removeComment = (id) => {
     setComments((c) => c.filter((x) => x.id !== id));
-    setConfirm(null);
+    setCommentConfirm(null);
     setToast("Comment deleted.");
+  };
+
+  const deletePhoto = async () => {
+    setDeleteStatus("deleting");
+    setDeleteError("");
+    const { error } = await api.DELETE("/photos/{id}", {
+      params: { path: { id: photo.id } },
+    });
+    if (error) {
+      setDeleteStatus("error");
+      setDeleteError(error.message ?? "This photo could not be deleted.");
+      return;
+    }
+    setConfirm(false);
+    setDeleteStatus("done");
   };
 
   const css =
@@ -263,53 +239,69 @@ export default function Screen() {
         Explore
       </button>
       <ChevronRight size={12} aria-hidden="true" />
-      <span style={{ color: FG, fontVariantNumeric: "tabular-nums" }}>{PHOTO.file}</span>
+      <span style={{ color: FG, fontVariantNumeric: "tabular-nums" }}>Photo</span>
     </nav>
   );
 
-  if (phase === "removed") {
-    return (
-      <div
-        className="mv-root mx-auto w-full max-w-[1280px] px-4 py-6 md:px-6"
-        style={{ fontFamily: brand.fontBody, color: FG, backgroundColor: BG }}
-      >
-        <style>{css}</style>
-        {crumbs}
-        <h1 className="mt-3 font-semibold" style={{ fontSize: 20, fontFamily: brand.fontHeading }}>
-          Photo
-        </h1>
-        <div className="mt-4" style={card}>
-          <Empty
-            title="Photo deleted"
-            description={
-              "jotunheimen-night.jpg is off your grid, the home feed and explore. Its 143 likes and 7 comments went with it."
-            }
-            action={<Button onClick={() => navigate("explore")}>Back to explore</Button>}
-          />
-        </div>
-      </div>
-    );
-  }
-
-  return (
+  const root = (children) => (
     <div
       className="mv-root mx-auto w-full max-w-[1280px] px-4 py-6 md:px-6"
       style={{ fontFamily: brand.fontBody, color: FG, backgroundColor: BG }}
     >
       <style>{css}</style>
       {crumbs}
+      {children}
+    </div>
+  );
 
+  if (status === "loading") {
+    return root(
+      <p role="status" className="mt-4" style={{ fontSize: 14, color: MUTED }}>
+        Loading photo...
+      </p>,
+    );
+  }
+
+  if (status === "error") {
+    return root(
+      <p role="alert" className="mt-4 flex items-center gap-2" style={{ fontSize: 14 }}>
+        <AlertCircle size={16} aria-hidden="true" /> {loadError}
+      </p>,
+    );
+  }
+
+  if (deleteStatus === "done") {
+    return root(
+      <>
+        <h1 className="mt-3 font-semibold" style={{ fontSize: 20, fontFamily: brand.fontHeading }}>
+          Photo
+        </h1>
+        <div className="mt-4" style={card}>
+          <Empty
+            title="Photo deleted"
+            description="This photo, its thumbnail, likes and comments are off your grid, the home feed and explore."
+            action={<Button onClick={() => navigate("profile")}>Back to your profile</Button>}
+          />
+        </div>
+      </>,
+    );
+  }
+
+  return root(
+    <>
       <header className="mt-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <h1 className="font-semibold" style={{ fontSize: 20, fontFamily: brand.fontHeading }}>
             Photo
           </h1>
-          <span
-            className="rounded-full px-3 py-1"
-            style={{ fontSize: 12, backgroundColor: FILL, color: FG }}
-          >
-            Your photo
-          </span>
+          {photo.canDelete ? (
+            <span
+              className="rounded-full px-3 py-1"
+              style={{ fontSize: 12, backgroundColor: FILL, color: FG }}
+            >
+              Your photo
+            </span>
+          ) : null}
         </div>
         <div className="flex gap-2">
           <Button
@@ -319,17 +311,24 @@ export default function Screen() {
           >
             Open your grid
           </Button>
-          <Button
-            variant="secondary"
-            onClick={() => setConfirm("photo")}
-            style={{ borderRadius: 1, borderColor: LINE }}
-          >
-            <Trash size={14} aria-hidden="true" /> Delete photo
-          </Button>
+          {photo.canDelete ? (
+            <Button
+              data-testid="delete-photo-btn"
+              variant="secondary"
+              onClick={() => {
+                setConfirm(true);
+                setDeleteStatus("idle");
+                setDeleteError("");
+              }}
+              style={{ borderRadius: 1, borderColor: LINE }}
+            >
+              <Trash size={14} aria-hidden="true" /> Delete photo
+            </Button>
+          ) : null}
         </div>
       </header>
 
-      {confirm === "photo" ? (
+      {confirm ? (
         <div
           role="alertdialog"
           aria-label="Confirm photo deletion"
@@ -337,26 +336,33 @@ export default function Screen() {
           style={Object.assign({}, card, { borderColor: FG })}
         >
           <h2 className="font-semibold" style={{ fontSize: 16 }}>
-            Delete {PHOTO.file}?
+            Delete this photo?
           </h2>
           <p className="mt-1" style={{ fontSize: 14, color: MUTED }}>
-            The photo, its thumbnail, 143 likes and {comments.length} comments are removed from your
-            grid, the feed and explore. This cannot be undone.
+            The photo, its thumbnail, likes and comments are removed from your grid, the feed and
+            explore. This cannot be undone.
           </p>
+          {deleteError ? (
+            <p role="alert" className="mt-2 flex items-center gap-2" style={{ fontSize: 12 }}>
+              <AlertCircle size={14} aria-hidden="true" /> {deleteError}
+            </p>
+          ) : null}
           <div className="mt-3 flex gap-2">
             <Button
               variant="secondary"
               style={{ borderRadius: 1 }}
-              onClick={() => setConfirm(null)}
+              disabled={deleteStatus === "deleting"}
+              onClick={() => setConfirm(false)}
             >
               Keep photo
             </Button>
             <Button
+              data-testid="confirm-delete-btn"
               style={{ borderRadius: 1 }}
-              disabled={phase === "deleting"}
-              onClick={() => setPhase("deleting")}
+              disabled={deleteStatus === "deleting"}
+              onClick={deletePhoto}
             >
-              {phase === "deleting" ? "Deleting…" : "Delete photo"}
+              {deleteStatus === "deleting" ? "Deleting…" : "Delete photo"}
             </Button>
           </div>
         </div>
@@ -382,8 +388,8 @@ export default function Screen() {
               {img !== "error" ? (
                 <img
                   key={attempt}
-                  src={PHOTO.src}
-                  alt={PHOTO.caption}
+                  src={photo.photoUrl}
+                  alt={photo.caption}
                   onLoad={() => setImg("ready")}
                   onError={() => setImg("error")}
                   className="h-full w-full object-cover"
@@ -413,20 +419,14 @@ export default function Screen() {
               )}
             </div>
             <figcaption
-              className="grid grid-cols-2 gap-x-4 gap-y-2 p-4 sm:grid-cols-4"
+              className="grid grid-cols-2 gap-x-4 gap-y-2 p-4"
               style={{ borderTop: "1px solid " + LINE, fontVariantNumeric: "tabular-nums" }}
             >
               <div>
-                <div style={label}>Format</div>
-                <div style={{ fontSize: 14 }}>JPG</div>
-              </div>
-              <div>
-                <div style={label}>Dimensions</div>
-                <div style={{ fontSize: 14 }}>{PHOTO.dims}</div>
-              </div>
-              <div>
-                <div style={label}>File size</div>
-                <div style={{ fontSize: 14 }}>{PHOTO.size}</div>
+                <div style={label}>Status</div>
+                <div style={{ fontSize: 14 }}>
+                  {photo.status === "processing" ? "Processing" : "Ready"}
+                </div>
               </div>
               <div>
                 <div style={label}>Location data</div>
@@ -444,27 +444,27 @@ export default function Screen() {
           </h2>
 
           <div className="flex items-center gap-3">
-            <Avatar name={PHOTO.owner.name} />
+            <Avatar name={photo.ownerUsername} />
             <div className="min-w-0">
               <button
                 className="block truncate font-medium underline-offset-2 hover:underline"
                 style={{ fontSize: 14 }}
                 onClick={() => navigate("profile")}
               >
-                {PHOTO.owner.name}
+                {photo.ownerUsername}
               </button>
-              <span style={label}>@{PHOTO.owner.handle}</span>
+              <span style={label}>@{photo.ownerUsername}</span>
             </div>
             <span
               className="ml-auto text-right"
               style={Object.assign({}, label, { fontVariantNumeric: "tabular-nums" })}
             >
-              {PHOTO.posted}
+              {photo.createdAt}
             </span>
           </div>
 
           <p className="mt-4" style={{ fontSize: 16, lineHeight: 1.5, maxWidth: "64ch" }}>
-            {PHOTO.caption}
+            {photo.caption}
           </p>
 
           <div
@@ -502,15 +502,6 @@ export default function Screen() {
               {liked ? <CheckCircle size={14} aria-hidden="true" /> : null}
               {liked ? "Liked" : "Like"} {likes}
             </Button>
-            <span style={label}>Counts synced {synced}</span>
-            <button
-              className="underline underline-offset-2 disabled:opacity-60"
-              style={{ fontSize: 12, color: MUTED, minHeight: 44, paddingInline: 4 }}
-              onClick={() => setSyncing(true)}
-              disabled={syncing}
-            >
-              {syncing ? "Syncing…" : "Refresh counts"}
-            </button>
           </div>
 
           <div className="my-5" style={{ borderTop: "1px solid " + LINE }} />
@@ -524,7 +515,7 @@ export default function Screen() {
               Add a comment
             </Label>
             <p style={Object.assign({}, label, { marginTop: 4 })}>
-              Posted as @{PHOTO.owner.handle}, up to {LIMIT} characters.
+              Posted as @{photo.ownerUsername}, up to {LIMIT} characters.
             </p>
             <Textarea
               id="comment-body"
@@ -601,7 +592,7 @@ export default function Screen() {
                             style={{ fontSize: 12, color: MUTED, minHeight: 44, paddingRight: 4 }}
                             onClick={() => {
                               setReportFor(c.id);
-                              setConfirm(null);
+                              setCommentConfirm(null);
                               setReasonError("");
                             }}
                           >
@@ -612,7 +603,7 @@ export default function Screen() {
                           className="underline underline-offset-2"
                           style={{ fontSize: 12, color: MUTED, minHeight: 44, paddingInline: 4 }}
                           onClick={() => {
-                            setConfirm(c.id);
+                            setCommentConfirm(c.id);
                             setReportFor(null);
                           }}
                         >
@@ -620,7 +611,7 @@ export default function Screen() {
                         </button>
                       </div>
 
-                      {confirm === c.id ? (
+                      {commentConfirm === c.id ? (
                         <div
                           role="alertdialog"
                           aria-label="Confirm comment deletion"
@@ -636,7 +627,7 @@ export default function Screen() {
                               size="sm"
                               variant="secondary"
                               style={{ borderRadius: 1 }}
-                              onClick={() => setConfirm(null)}
+                              onClick={() => setCommentConfirm(null)}
                             >
                               Keep it
                             </Button>
@@ -728,38 +719,6 @@ export default function Screen() {
               ))}
             </ul>
           )}
-
-          {older === "loading" ? (
-            <ul className="mt-3" aria-live="polite">
-              {[0, 1].map((i) => (
-                <li key={i} className="flex gap-3 py-3" style={{ borderTop: "1px solid " + LINE }}>
-                  <span
-                    className="mv-skel block h-10 w-10 shrink-0"
-                    style={{ backgroundColor: FILL }}
-                  />
-                  <span className="flex-1 space-y-2">
-                    <span className="mv-skel block h-3 w-32" style={{ backgroundColor: FILL }} />
-                    <span className="mv-skel block h-3 w-full" style={{ backgroundColor: FILL }} />
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-
-          {older === "idle" && comments.length > 0 ? (
-            <button
-              className="mt-3 underline underline-offset-2"
-              style={{ fontSize: 14, color: MUTED, minHeight: 44 }}
-              onClick={() => setOlder("loading")}
-            >
-              Load earlier comments
-            </button>
-          ) : null}
-          {older === "done" ? (
-            <p className="mt-3" style={label}>
-              That is every comment on this photo.
-            </p>
-          ) : null}
         </section>
       </div>
 
@@ -773,6 +732,6 @@ export default function Screen() {
           </p>
         ) : null}
       </div>
-    </div>
+    </>,
   );
 }

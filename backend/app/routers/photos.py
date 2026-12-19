@@ -17,12 +17,20 @@ from sqlalchemy.orm import Session as DbSession
 
 from app.auth import current_user
 from app.database import get_db
-from app.errors import INVALID_PHOTO_FILE, PHOTO_NOT_FOUND, ApiException
+from app.errors import INVALID_PHOTO_FILE, PHOTO_DELETE_FORBIDDEN, PHOTO_NOT_FOUND, ApiException
 from app.models import Photo, User
-from app.schemas import CAPTION_MAX_LENGTH, ErrorResponse, PhotoResponse, PhotoUploadResponse
+from app.schemas import (
+    CAPTION_MAX_LENGTH,
+    ErrorResponse,
+    PhotoDeleteResponse,
+    PhotoResponse,
+    PhotoUploadResponse,
+)
 from app.services import (
     PHOTO_STATUS_PROCESSING,
+    ensure_photo_owner,
     load_photo_object,
+    remove_photo,
     schedule_photo_processing,
     store_photo_object,
     validate_photo_upload,
@@ -39,7 +47,7 @@ def _thumbnail_url(photo_id: str) -> str | None:
     return f"/photos/{photo_id}/thumbnail"
 
 
-def _to_response(photo: Photo, owner: User) -> PhotoResponse:
+def _to_response(photo: Photo, owner: User, viewer: User | None = None) -> PhotoResponse:
     return PhotoResponse(
         id=photo.id,
         owner_username=owner.username or owner.email,
@@ -50,6 +58,7 @@ def _to_response(photo: Photo, owner: User) -> PhotoResponse:
         likes_count=0,
         comments_count=0,
         created_at=photo.created_at.isoformat(),
+        can_delete=viewer is not None and str(viewer.id) == str(photo.owner_id),
     )
 
 
@@ -123,7 +132,35 @@ def get_photo(
     owner = db.get(User, photo.owner_id)
     if owner is None or owner.banned:
         raise ApiException(PHOTO_NOT_FOUND)
-    return _to_response(photo, owner)
+    return _to_response(photo, owner, user)
+
+
+@router.delete(
+    "/photos/{id}",
+    response_model=PhotoDeleteResponse,
+    responses={
+        PHOTO_NOT_FOUND.status: {
+            "model": ErrorResponse,
+            "description": PHOTO_NOT_FOUND.message,
+        },
+        PHOTO_DELETE_FORBIDDEN.status: {
+            "model": ErrorResponse,
+            "description": PHOTO_DELETE_FORBIDDEN.message,
+        },
+    },
+)
+def delete_photo(
+    id: str, user: Annotated[User, Depends(current_user)], db: Annotated[DbSession, Depends(get_db)]
+) -> PhotoDeleteResponse:
+    """Remove the photo named by `id` along with its thumbnail, likes and comments, so
+    it no longer appears in any grid, feed, or explore page (AC-023); forbidden for
+    anyone other than its owner (AC-024)."""
+    photo = db.get(Photo, id)
+    if photo is None:
+        raise ApiException(PHOTO_NOT_FOUND)
+    ensure_photo_owner(photo, user)
+    remove_photo(db, photo)
+    return PhotoDeleteResponse(id=id)
 
 
 @router.get("/photos/{id}/image", include_in_schema=False)

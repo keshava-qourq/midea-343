@@ -58,6 +58,8 @@ export default function Screen() {
   const [saving, setSaving] = React.useState(false);
   const [notice, setNotice] = React.useState(null);
   const [pending, setPending] = React.useState(null);
+  const [deleting, setDeleting] = React.useState(false);
+  const [deleteError, setDeleteError] = React.useState("");
   const cancelRef = React.useRef(null);
 
   React.useEffect(() => {
@@ -172,15 +174,26 @@ export default function Screen() {
     });
   };
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
+    const target = pending;
+    setDeleting(true);
+    setDeleteError("");
+    const { data, error } = await api.DELETE("/photos/{id}", {
+      params: { path: { id: target.id } },
+    });
+    setDeleting(false);
+    if (error) {
+      setDeleteError(error.message ?? "This photo could not be deleted.");
+      return;
+    }
     setPhotos((p) => {
-      const next = p.filter((x) => x.id !== pending.id);
+      const next = p.filter((x) => x.id !== target.id);
       setPhotosStatus(next.length ? "ready" : "empty");
       return next;
     });
     setNotice({
       tone: "success",
-      text: 'Removed "' + pending.title + '" from your grid.',
+      text: data?.message ?? 'Removed "' + target.title + '" from your grid.',
     });
     setPending(null);
   };
@@ -447,7 +460,10 @@ export default function Screen() {
                 }
                 actions={canDelete ? [{ key: "delete", label: "Delete" }] : undefined}
                 onAction={(key, item) => {
-                  if (key === "delete") setPending(item);
+                  if (key === "delete") {
+                    setPending(item);
+                    setDeleteError("");
+                  }
                 }}
               />
             )}
@@ -558,21 +574,36 @@ export default function Screen() {
             <p className="mt-2 text-[14px] leading-[1.5]" style={{ color: MUT }}>
               "{pending.title}" leaves your grid. This cannot be undone.
             </p>
+            {deleteError ? (
+              <p
+                role="alert"
+                className="mt-2 flex items-start gap-2 text-[12px]"
+                style={{ color: FG }}
+              >
+                <AlertCircle size={14} aria-hidden="true" />
+                {deleteError}
+              </p>
+            ) : null}
             <div className="mt-4 flex justify-end gap-2">
               <Button
                 ref={cancelRef}
                 variant="secondary"
                 className="mi-f min-h-[44px]"
-                onClick={() => setPending(null)}
+                disabled={deleting}
+                onClick={() => {
+                  setPending(null);
+                  setDeleteError("");
+                }}
               >
                 Keep photo
               </Button>
               <Button
                 className="mi-f min-h-[44px]"
                 onClick={confirmDelete}
+                disabled={deleting}
                 style={{ backgroundColor: FG, color: "#ffffff", borderRadius: 1 }}
               >
-                <Trash size={16} aria-hidden="true" /> Delete photo
+                <Trash size={16} aria-hidden="true" /> {deleting ? "Deleting…" : "Delete photo"}
               </Button>
             </div>
           </div>

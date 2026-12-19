@@ -455,6 +455,72 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "Photos"
+        ],
+        "summary": "Delete Photo",
+        "description": "Remove the photo named by `id` along with its thumbnail, likes and comments, so\nit no longer appears in any grid, feed, or explore page (AC-023); forbidden for\nanyone other than its owner (AC-024).",
+        "operationId": "delete_photo_photos__id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoDeleteResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This photo does not exist or is no longer available.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You can only delete your own photos.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/me/profile": {
@@ -1004,6 +1070,25 @@
         "title": "PasswordResetRequestResponse",
         "description": "What POST /auth/password-reset/request returns: the same confirmation whether or\nnot the email is registered, so account existence is never revealed (AC-010,\nNFR-004)."
       },
+      "PhotoDeleteResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "Photo deleted."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "PhotoDeleteResponse",
+        "description": "What DELETE /photos/{id} returns once the photo, its thumbnail, and its likes and\ncomments are removed and it no longer appears in any grid, feed, or explore page\n(AC-023)."
+      },
       "PhotoResponse": {
         "properties": {
           "id": {
@@ -1050,6 +1135,11 @@
           "createdAt": {
             "type": "string",
             "title": "Createdat"
+          },
+          "canDelete": {
+            "type": "boolean",
+            "title": "Candelete",
+            "default": false
           }
         },
         "type": "object",
@@ -1062,7 +1152,7 @@
           "createdAt"
         ],
         "title": "PhotoResponse",
-        "description": "What GET /photos/{id} returns: the full-size photo with its caption, likes and\ncomments (AC-019), its processing status (AC-022), and a thumbnail once processing\nhas completed. The stored and displayed image never carries EXIF location data\n(AC-021, NFR-007)."
+        "description": "What GET /photos/{id} returns: the full-size photo with its caption, likes and\ncomments (AC-019), its processing status (AC-022), and a thumbnail once processing\nhas completed. The stored and displayed image never carries EXIF location data\n(AC-021, NFR-007). `can_delete` is True only when the caller owns the photo\n(AC-024, TC-038): a non-owner viewing the photo receives no indication they may\ndelete it."
       },
       "PhotoUploadResponse": {
         "properties": {
