@@ -126,3 +126,99 @@ class ErrorResponse(ApiModel):
 
     code: str
     message: str
+
+
+BIO_MAX_LENGTH = 150
+"""The longest bio PATCH /me/profile accepts (AC-014); longer is a 422 whose message
+states this limit (TC-045)."""
+
+
+class ProfileUpdateRequest(ApiModel):
+    """Body of PATCH /me/profile: the new bio to save (AC-013).
+
+    A bio longer than BIO_MAX_LENGTH is rejected here, as a standard FastAPI 422
+    validation error whose message states the length limit, before any handler runs
+    (AC-014)."""
+
+    bio: str = Field(max_length=BIO_MAX_LENGTH)
+
+
+class ProfileResponse(ApiModel):
+    """What PATCH /me/profile and POST /me/avatar return: the caller's own profile with
+    its current avatar and bio (AC-013, AC-014). `avatar_url` is None when no avatar has
+    ever been uploaded, in which case the public profile shows a default placeholder
+    instead (AC-015)."""
+
+    id: str
+    username: str
+    bio: str
+    avatar_url: str | None = None
+
+
+CAPTION_MAX_LENGTH = 2200
+"""The longest caption POST /photos accepts (AC-019); longer is a 422 (TC-051)."""
+
+
+class PhotoUploadResponse(ApiModel):
+    """What POST /photos returns once the original is stored in S3 (AC-019): the new
+    photo's id and its processing status, so the caller can poll GET /photos/{id} until
+    the thumbnail and EXIF stripping finish (AC-022, NFR-008, NFR-009)."""
+
+    id: str
+    status: str
+    caption: str
+    created_at: str
+
+
+class PublicProfileResponse(ApiModel):
+    """What GET /users/{username} returns: the public profile anyone may view (AC-016),
+    an empty bio and the default placeholder avatar when neither has ever been set
+    (AC-017), and `can_edit_profile`/`can_delete_photos` set True only when the caller
+    is signed in as this same user viewing their own profile (AC-018, TC-065, TC-066)."""
+
+    id: str
+    username: str
+    bio: str
+    avatar_url: str | None = None
+    followers_count: int = 0
+    following_count: int = 0
+    can_edit_profile: bool = False
+    can_delete_photos: bool = False
+
+
+class PhotoResponse(ApiModel):
+    """What GET /photos/{id} returns: the full-size photo with its caption, likes and
+    comments (AC-019), its processing status (AC-022), and a thumbnail once processing
+    has completed. The stored and displayed image never carries EXIF location data
+    (AC-021, NFR-007). `can_delete` is True only when the caller owns the photo
+    (AC-024, TC-038): a non-owner viewing the photo receives no indication they may
+    delete it."""
+
+    id: str
+    owner_username: str
+    caption: str
+    status: str
+    photo_url: str
+    thumbnail_url: str | None = None
+    likes_count: int = 0
+    comments_count: int = 0
+    created_at: str
+    can_delete: bool = False
+
+
+class UserPhotosResponse(ApiModel):
+    """What GET /users/{username}/photos returns: that user's photo grid, newest first
+    (AC-016), or an empty `items` list as the empty-state when they have not uploaded
+    any photos (AC-017)."""
+
+    items: list[PhotoResponse] = []
+    next_cursor: str | None = None
+
+
+class PhotoDeleteResponse(ApiModel):
+    """What DELETE /photos/{id} returns once the photo, its thumbnail, and its likes and
+    comments are removed and it no longer appears in any grid, feed, or explore page
+    (AC-023)."""
+
+    id: str
+    message: str = "Photo deleted."

@@ -5,14 +5,315 @@ comes from docker-compose.yml through .env.example, so the health check reports
 what the running deployment can actually reach.
 """
 
+import base64
 import os
+import tempfile
+import threading
+import time
+from datetime import datetime
+from io import BytesIO
+from pathlib import Path
 
+from PIL import Image
 from sendgrid import SendGridAPIClient
 from sendgrid.helpers.mail import Mail
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session as DbSession
+
+from app.errors import (
+    INVALID_AVATAR_FILE,
+    INVALID_PHOTO_FILE,
+    PHOTO_DELETE_FORBIDDEN,
+    USER_NOT_FOUND,
+    ApiError,
+    ApiException,
+)
+from app.models import Follow, Photo, User
 
 SERVICES = {
     "redis-queue": "REDIS_URL",
 }
+
+PHOTO_STATUS_PROCESSING = "processing"
+PHOTO_STATUS_COMPLETED = "completed"
+
+MAX_PHOTO_BYTES = 5 * 1024 * 1024
+"""The largest JPG/PNG POST /photos accepts (AC-019, AC-020): larger is a 400 (TC-053)."""
+
+_ALLOWED_PHOTO_TYPES = {"image/jpeg": ("jpg", "JPEG"), "image/png": ("png", "PNG")}
+
+THUMBNAIL_MAX_DIMENSION = 320
+"""The longest side of the thumbnail generated for a completed upload (AC-019)."""
+
+# A background job normally runs on the redis-queue this app is configured with
+# (app/services.py:SERVICES, docker-compose.yml); this sandbox has no worker process to
+# consume it, so the thumbnail/EXIF job instead runs on its own thread, started right
+# after the original is stored, so the request that uploaded it is never kept waiting
+# for it (NFR-008). The delay below is what makes the "processing" status briefly
+# observable (AC-022, NFR-009) rather than the job finishing before anyone could ask.
+PHOTO_PROCESSING_DELAY_SECONDS = float(os.getenv("PHOTO_PROCESSING_DELAY_SECONDS", "1.5"))
+
+# The database session a photo is uploaded through is shared, inside tests, by every
+# request of that test (tests/conftest.py's `client` fixture binds one session to the
+# whole test); a SQLAlchemy session is not safe for concurrent use, so the background
+# thread and the request thread that reads it back both hold this lock while they do.
+_PHOTO_DB_LOCK = threading.Lock()
+
+_PHOTO_STORAGE_DIR = Path(
+    os.getenv("PHOTO_STORAGE_DIR", str(Path(tempfile.gettempdir()) / "quorq-photos"))
+)
+_PHOTOS_S3_BUCKET = os.getenv("PHOTOS_S3_BUCKET")
+
+
+def _s3_client():  # type: ignore[no-untyped-def]
+    import boto3
+
+    return boto3.client("s3", endpoint_url=os.getenv("PHOTOS_S3_ENDPOINT_URL") or None)
+
+
+def store_photo_object(key: str, data: bytes, content_type: str) -> None:
+    """Store `data` in Amazon S3 under `key` (AC-019) when PHOTOS_S3_BUCKET is
+    configured; otherwise on local disk, the same no-op-when-unconfigured convention as
+    send_password_reset_email, so local development and the test suite work without a
+    real bucket."""
+    if _PHOTOS_S3_BUCKET:
+        _s3_client().put_object(
+            Bucket=_PHOTOS_S3_BUCKET, Key=key, Body=data, ContentType=content_type
+        )
+        return
+    path = _PHOTO_STORAGE_DIR / key
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+
+def load_photo_object(key: str) -> bytes:
+    """The bytes stored under `key` by `store_photo_object`."""
+    if _PHOTOS_S3_BUCKET:
+        body = _s3_client().get_object(Bucket=_PHOTOS_S3_BUCKET, Key=key)["Body"]
+        return body.read()
+    return (_PHOTO_STORAGE_DIR / key).read_bytes()
+
+
+def delete_photo_object(key: str) -> None:
+    """Remove the object stored under `key` by `store_photo_object` (AC-023); a no-op
+    when it is already gone, so a retried or already-finished delete never raises."""
+    if _PHOTOS_S3_BUCKET:
+        _s3_client().delete_object(Bucket=_PHOTOS_S3_BUCKET, Key=key)
+        return
+    (_PHOTO_STORAGE_DIR / key).unlink(missing_ok=True)
+
+
+def _validate_image_upload(
+    content_type: str | None, data: bytes, *, max_bytes: int, error: ApiError
+) -> str:
+    """The file extension ("jpg"/"png") when `data` is a JPG or PNG of `max_bytes` or
+    smaller; raises `error` otherwise, stating the allowed formats and size limit
+    either way."""
+    if len(data) > max_bytes or not data:
+        raise ApiException(error)
+    allowed = _ALLOWED_PHOTO_TYPES.get((content_type or "").lower())
+    if allowed is None:
+        raise ApiException(error)
+    ext, expected_format = allowed
+    try:
+        with Image.open(BytesIO(data)) as probe:
+            probe.verify()
+        with Image.open(BytesIO(data)) as probe2:
+            real_format = probe2.format
+    except Exception as exc:  # not a readable image at all
+        raise ApiException(error) from exc
+    if real_format != expected_format:
+        raise ApiException(error)
+    return ext
+
+
+def validate_photo_upload(content_type: str | None, data: bytes) -> str:
+    """The file extension ("jpg"/"png") when `data` is a JPG or PNG of
+    MAX_PHOTO_BYTES or smaller (AC-019); raises INVALID_PHOTO_FILE otherwise, stating
+    the allowed formats and size limit either way (AC-020, TC-052, TC-053)."""
+    return _validate_image_upload(
+        content_type, data, max_bytes=MAX_PHOTO_BYTES, error=INVALID_PHOTO_FILE
+    )
+
+
+MAX_AVATAR_BYTES = 5 * 1024 * 1024
+"""The largest JPG/PNG POST /me/avatar accepts (AC-013); larger is a 400 (TC-043)."""
+
+
+def validate_avatar_upload(content_type: str | None, data: bytes) -> str:
+    """The file extension ("jpg"/"png") when `data` is a JPG or PNG of
+    MAX_AVATAR_BYTES or smaller (AC-013); raises INVALID_AVATAR_FILE otherwise, stating
+    the allowed formats and size limit either way (TC-042, TC-043)."""
+    return _validate_image_upload(
+        content_type, data, max_bytes=MAX_AVATAR_BYTES, error=INVALID_AVATAR_FILE
+    )
+
+
+def avatar_url(user: User) -> str | None:
+    """The URL a caller's avatar is reachable at (AC-013), or None when they have never
+    uploaded one, in which case the public profile shows a default placeholder instead
+    (AC-015)."""
+    if not user.avatar_key:
+        return None
+    identifier = user.username or user.id
+    return f"/users/{identifier}/avatar/image"
+
+
+DEFAULT_AVATAR_URL = "/static/avatars/default-placeholder.png"
+"""Shown on a public profile in place of `avatar_url` when the user has never set an
+avatar (AC-015, AC-017, TC-047)."""
+
+
+def public_avatar_url(user: User) -> str:
+    """The avatar URL for a public profile (GET /users/{username}): the user's own
+    avatar when they have set one, otherwise the default placeholder (AC-015, AC-017,
+    TC-047)."""
+    return avatar_url(user) or DEFAULT_AVATAR_URL
+
+
+def strip_exif_and_thumbnail(data: bytes, image_format: str) -> tuple[bytes, bytes]:
+    """`(stripped_original, thumbnail)`: `data` redrawn from its raw pixels alone, which
+    carries none of the original file's metadata, so no EXIF GPS/location data survives
+    either copy (AC-021, NFR-007); the thumbnail's longest side is
+    THUMBNAIL_MAX_DIMENSION (AC-019)."""
+    with Image.open(BytesIO(data)) as source:
+        source.load()
+        clean = Image.frombytes(source.mode, source.size, source.tobytes())
+    original_buffer = BytesIO()
+    clean.save(original_buffer, format=image_format)
+    thumbnail = clean.copy()
+    thumbnail.thumbnail((THUMBNAIL_MAX_DIMENSION, THUMBNAIL_MAX_DIMENSION))
+    thumbnail_buffer = BytesIO()
+    thumbnail.save(thumbnail_buffer, format=image_format)
+    return original_buffer.getvalue(), thumbnail_buffer.getvalue()
+
+
+def process_photo(db: DbSession, photo_id: str) -> None:
+    """The background job (NFR-008): generate a thumbnail, strip EXIF location data
+    from the stored original, and mark the photo completed (AC-019, AC-021, AC-022).
+
+    Runs on its own thread (see schedule_photo_processing); best-effort, so a photo
+    whose row or file has since vanished (the owning test's transaction ended, for
+    instance) is left as it is rather than raising into a thread nobody is watching.
+    """
+    time.sleep(PHOTO_PROCESSING_DELAY_SECONDS)
+    try:
+        with _PHOTO_DB_LOCK:
+            photo = db.get(Photo, photo_id)
+            if photo is None:
+                return
+            allowed = _ALLOWED_PHOTO_TYPES.get(photo.content_type.lower())
+            image_format = allowed[1] if allowed else "JPEG"
+            original_bytes = load_photo_object(photo.original_key)
+            stripped, thumbnail = strip_exif_and_thumbnail(original_bytes, image_format)
+            thumbnail_key = f"thumbnails/{photo.id}.{allowed[0] if allowed else 'jpg'}"
+            store_photo_object(photo.original_key, stripped, photo.content_type)
+            store_photo_object(thumbnail_key, thumbnail, photo.content_type)
+            photo.thumbnail_key = thumbnail_key
+            photo.exif_stripped = True
+            photo.status = PHOTO_STATUS_COMPLETED
+            db.commit()
+    except Exception:  # best-effort background job; never crash the thread silently
+        db.rollback()
+
+
+def schedule_photo_processing(db: DbSession, photo_id: str) -> None:
+    """Start process_photo in the background, so POST /photos returns right away
+    (NFR-008) and the caller polls GET /photos/{id} for completion (AC-022)."""
+    threading.Thread(target=process_photo, args=(db, photo_id), daemon=True).start()
+
+
+def ensure_photo_owner(photo: Photo, user: User) -> None:
+    """Raises PHOTO_DELETE_FORBIDDEN unless `user` owns `photo` (AC-024): only the
+    author of a photo may delete it, enforced here so the rule holds even if a caller
+    bypasses the screen."""
+    if str(photo.owner_id) != str(user.id):
+        raise ApiException(PHOTO_DELETE_FORBIDDEN)
+
+
+def remove_photo(db: DbSession, photo: Photo) -> None:
+    """Permanently remove `photo`: its stored original and thumbnail (when it has one),
+    and its row, so it no longer appears in any grid, feed, or explore page (AC-023).
+    No Like or Comment rows exist in this schema yet, so there is nothing else to
+    cascade; once those entities exist, deleting here must remove their rows too."""
+    delete_photo_object(photo.original_key)
+    if photo.thumbnail_key:
+        delete_photo_object(photo.thumbnail_key)
+    db.delete(photo)
+    db.commit()
+
+
+USER_PHOTOS_PAGE_SIZE = 20
+"""How many photos GET /users/{username}/photos returns per page, newest first
+(AC-016)."""
+
+
+def get_user_by_username_or_404(db: DbSession, username: str) -> User:
+    """The user named `username`, or raises USER_NOT_FOUND (AC-016, TC-061) when no
+    such user exists."""
+    user = db.scalar(select(User).where(User.username == username))
+    if user is None:
+        raise ApiException(USER_NOT_FOUND)
+    return user
+
+
+def followers_count(db: DbSession, user_id: str) -> int:
+    """How many users follow `user_id` (AC-016)."""
+    return (
+        db.scalar(select(func.count()).select_from(Follow).where(Follow.followee_id == user_id))
+        or 0
+    )
+
+
+def following_count(db: DbSession, user_id: str) -> int:
+    """How many users `user_id` follows (AC-016)."""
+    return (
+        db.scalar(select(func.count()).select_from(Follow).where(Follow.follower_id == user_id))
+        or 0
+    )
+
+
+def encode_photo_cursor(photo: Photo) -> str:
+    """An opaque cursor naming `photo`'s position in the newest-first order, so the next
+    page of GET /users/{username}/photos can resume right after it."""
+    raw = f"{photo.created_at.isoformat()}|{photo.id}"
+    return base64.urlsafe_b64encode(raw.encode()).decode()
+
+
+def decode_photo_cursor(cursor: str) -> tuple[datetime, str] | None:
+    """The `(created_at, id)` a cursor names, or None when it cannot be read -- treated
+    as "start from the top" rather than an error, since a stale or malformed cursor
+    should never strand a caller."""
+    try:
+        raw = base64.urlsafe_b64decode(cursor.encode()).decode()
+        created_at_raw, photo_id = raw.split("|", 1)
+        return datetime.fromisoformat(created_at_raw), photo_id
+    except Exception:
+        return None
+
+
+def user_photos_page(
+    db: DbSession, owner_id: str, cursor: str | None
+) -> tuple[list[Photo], str | None]:
+    """Up to USER_PHOTOS_PAGE_SIZE of `owner_id`'s photos, newest first (AC-016), or an
+    empty list when they have not uploaded any (AC-017); the next page's cursor, or None
+    when there is not one."""
+    query = select(Photo).where(Photo.owner_id == owner_id)
+    position = decode_photo_cursor(cursor) if cursor else None
+    if position is not None:
+        created_at, photo_id = position
+        query = query.where(
+            (Photo.created_at < created_at)
+            | ((Photo.created_at == created_at) & (Photo.id < photo_id))
+        )
+    query = query.order_by(Photo.created_at.desc(), Photo.id.desc()).limit(
+        USER_PHOTOS_PAGE_SIZE + 1
+    )
+    rows = list(db.scalars(query))
+    has_more = len(rows) > USER_PHOTOS_PAGE_SIZE
+    page = rows[:USER_PHOTOS_PAGE_SIZE]
+    next_cursor = encode_photo_cursor(page[-1]) if has_more and page else None
+    return page, next_cursor
 
 
 def configured_services() -> dict[str, bool]:

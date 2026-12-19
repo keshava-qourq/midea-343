@@ -7,6 +7,14 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
 
+PHOTO_CAPTION_COLUMN_LENGTH = 2200
+"""Matches schemas.CAPTION_MAX_LENGTH (AC-019): the column never has to hold more than
+the API ever accepts."""
+
+BIO_COLUMN_LENGTH = 150
+"""Matches schemas.BIO_MAX_LENGTH (AC-014): the column never has to hold more than the
+API ever accepts."""
+
 
 class User(Base):
     __tablename__ = "users"
@@ -17,6 +25,9 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(50), nullable=False)
     banned: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    bio: Mapped[str] = mapped_column(String(BIO_COLUMN_LENGTH), nullable=False, default="")
+    avatar_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    avatar_content_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
 
 
 class Session(Base):
@@ -58,3 +69,48 @@ class PasswordResetToken(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Follow(Base):
+    """One user following another (US-008): one row per follower/followee pair.
+
+    Composite primary key on `(follower_id, followee_id)`, so a pair can exist at most
+    once -- following twice is a no-op, not two rows. GET /users/{username} counts rows
+    here for the public profile's follower/following counts (AC-016).
+    """
+
+    __tablename__ = "follows"
+
+    follower_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), primary_key=True, nullable=False
+    )
+    followee_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), primary_key=True, nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class Photo(Base):
+    """An uploaded photo (US-006): one row per upload.
+
+    `original_key` and `thumbnail_key` are storage keys (Amazon S3 in a deployed app,
+    see app/services.py), never a URL: the API builds the URL a caller gets back from
+    the photo's `id`, so a storage move never breaks a link already handed out.
+    `status` starts at `"processing"` (AC-022, NFR-009) and becomes `"completed"` once
+    the background job has generated `thumbnail_key` and stripped EXIF location data
+    (AC-019, AC-021, NFR-007, NFR-008), at which point `exif_stripped` is True.
+    """
+
+    __tablename__ = "photos"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    owner_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False, index=True
+    )
+    caption: Mapped[str] = mapped_column(String(PHOTO_CAPTION_COLUMN_LENGTH), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    original_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    thumbnail_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    exif_stripped: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

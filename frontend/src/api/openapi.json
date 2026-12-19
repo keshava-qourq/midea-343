@@ -267,6 +267,493 @@
         }
       }
     },
+    "/feed": {
+      "get": {
+        "tags": [
+          "Feed"
+        ],
+        "summary": "Get Feed",
+        "description": "The signed-in caller's home feed (AC-005). Empty until photos and follows exist.",
+        "operationId": "get_feed_feed_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/admin/users/{id}/ban": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Ban User",
+        "description": "Ban the user named by `id`, ending every active session of theirs (NFR-003).",
+        "operationId": "ban_user_admin_users__id__ban_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BanUserResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/photos": {
+      "post": {
+        "tags": [
+          "Photos"
+        ],
+        "summary": "Upload Photo",
+        "description": "Accept a JPG/PNG of 5MB or smaller with `caption`, store the original in S3, and\nenqueue the thumbnail/EXIF-stripping job (AC-019, AC-020, AC-022).",
+        "operationId": "upload_photo_photos_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_photo_photos_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoUploadResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Only JPG and PNG files up to 5MB are allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/photos/{id}": {
+      "get": {
+        "tags": [
+          "Photos"
+        ],
+        "summary": "Get Photo",
+        "description": "The full-size photo named by `id`, with its caption, likes and comments, and its\nprocessing status (AC-019, AC-022); 404 when it was removed or its owner is banned.",
+        "operationId": "get_photo_photos__id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This photo does not exist or is no longer available.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Photos"
+        ],
+        "summary": "Delete Photo",
+        "description": "Remove the photo named by `id` along with its thumbnail, likes and comments, so\nit no longer appears in any grid, feed, or explore page (AC-023); forbidden for\nanyone other than its owner (AC-024).",
+        "operationId": "delete_photo_photos__id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoDeleteResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This photo does not exist or is no longer available.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You can only delete your own photos.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/profile": {
+      "patch": {
+        "tags": [
+          "Profile"
+        ],
+        "summary": "Update Profile",
+        "description": "Save the caller's new bio (AC-014): `ProfileUpdateRequest` has already rejected\nanything over BIO_MAX_LENGTH, stating the limit, before this handler runs.",
+        "operationId": "update_profile_me_profile_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/me/avatar": {
+      "post": {
+        "tags": [
+          "Profile"
+        ],
+        "summary": "Upload Avatar",
+        "description": "Store the uploaded JPG/PNG avatar in S3 and update the caller's avatar reference\n(AC-013); a file that is not JPG/PNG or is too large is rejected with\nINVALID_AVATAR_FILE, leaving the previous avatar untouched (TC-042, TC-043).",
+        "operationId": "upload_avatar_me_avatar_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_avatar_me_avatar_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Only JPG and PNG files up to 5MB are allowed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/users/{username}": {
+      "get": {
+        "tags": [
+          "Profiles"
+        ],
+        "summary": "Get Public Profile",
+        "description": "The public profile named `username`: avatar, bio and follower/following counts\n(AC-016), an empty bio and the default placeholder avatar when neither has ever\nbeen set (AC-017), 404 when no such user exists (TC-061), and\n`can_edit_profile`/`can_delete_photos` set True only when `viewer` is this same\nuser viewing their own profile (AC-018, TC-065, TC-066).",
+        "operationId": "get_public_profile_users__username__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Username"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicProfileResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This user does not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/users/{username}/photos": {
+      "get": {
+        "tags": [
+          "Profiles"
+        ],
+        "summary": "Get User Photos",
+        "description": "The photo grid for `username`, newest first (AC-016), or an empty `items` list\nwhen they have not uploaded any (AC-017); 404 when no such user exists.",
+        "operationId": "get_user_photos_users__username__photos_get",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Username"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserPhotosResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This user does not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -290,6 +777,51 @@
   },
   "components": {
     "schemas": {
+      "BanUserResponse": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "User banned."
+          }
+        },
+        "type": "object",
+        "title": "BanUserResponse"
+      },
+      "Body_upload_avatar_me_avatar_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_avatar_me_avatar_post"
+      },
+      "Body_upload_photo_photos_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "title": "File"
+          },
+          "caption": {
+            "type": "string",
+            "maxLength": 2200,
+            "title": "Caption"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file",
+          "caption"
+        ],
+        "title": "Body_upload_photo_photos_post"
+      },
       "CurrentUser": {
         "properties": {
           "id": {
@@ -303,6 +835,33 @@
           "role": {
             "type": "string",
             "title": "Role"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          },
+          "bio": {
+            "type": "string",
+            "title": "Bio",
+            "default": ""
+          },
+          "avatarUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatarurl"
           }
         },
         "type": "object",
@@ -331,6 +890,65 @@
         ],
         "title": "ErrorResponse",
         "description": "The body of every error an endpoint in this story returns."
+      },
+      "FeedItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "photoUrl": {
+            "type": "string",
+            "title": "Photourl"
+          },
+          "caption": {
+            "type": "string",
+            "title": "Caption"
+          },
+          "ownerUsername": {
+            "type": "string",
+            "title": "Ownerusername"
+          },
+          "createdAt": {
+            "type": "string",
+            "title": "Createdat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "photoUrl",
+          "caption",
+          "ownerUsername",
+          "createdAt"
+        ],
+        "title": "FeedItem"
+      },
+      "FeedResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FeedItem"
+            },
+            "type": "array",
+            "title": "Items",
+            "default": []
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor"
+          }
+        },
+        "type": "object",
+        "title": "FeedResponse",
+        "description": "What GET /feed returns: the home feed, newest first, or the empty state."
       },
       "HTTPValidationError": {
         "properties": {
@@ -452,6 +1070,224 @@
         "title": "PasswordResetRequestResponse",
         "description": "What POST /auth/password-reset/request returns: the same confirmation whether or\nnot the email is registered, so account existence is never revealed (AC-010,\nNFR-004)."
       },
+      "PhotoDeleteResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "Photo deleted."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "PhotoDeleteResponse",
+        "description": "What DELETE /photos/{id} returns once the photo, its thumbnail, and its likes and\ncomments are removed and it no longer appears in any grid, feed, or explore page\n(AC-023)."
+      },
+      "PhotoResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "ownerUsername": {
+            "type": "string",
+            "title": "Ownerusername"
+          },
+          "caption": {
+            "type": "string",
+            "title": "Caption"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "photoUrl": {
+            "type": "string",
+            "title": "Photourl"
+          },
+          "thumbnailUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnailurl"
+          },
+          "likesCount": {
+            "type": "integer",
+            "title": "Likescount",
+            "default": 0
+          },
+          "commentsCount": {
+            "type": "integer",
+            "title": "Commentscount",
+            "default": 0
+          },
+          "createdAt": {
+            "type": "string",
+            "title": "Createdat"
+          },
+          "canDelete": {
+            "type": "boolean",
+            "title": "Candelete",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "ownerUsername",
+          "caption",
+          "status",
+          "photoUrl",
+          "createdAt"
+        ],
+        "title": "PhotoResponse",
+        "description": "What GET /photos/{id} returns: the full-size photo with its caption, likes and\ncomments (AC-019), its processing status (AC-022), and a thumbnail once processing\nhas completed. The stored and displayed image never carries EXIF location data\n(AC-021, NFR-007). `can_delete` is True only when the caller owns the photo\n(AC-024, TC-038): a non-owner viewing the photo receives no indication they may\ndelete it."
+      },
+      "PhotoUploadResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "caption": {
+            "type": "string",
+            "title": "Caption"
+          },
+          "createdAt": {
+            "type": "string",
+            "title": "Createdat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "caption",
+          "createdAt"
+        ],
+        "title": "PhotoUploadResponse",
+        "description": "What POST /photos returns once the original is stored in S3 (AC-019): the new\nphoto's id and its processing status, so the caller can poll GET /photos/{id} until\nthe thumbnail and EXIF stripping finish (AC-022, NFR-008, NFR-009)."
+      },
+      "ProfileResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "bio": {
+            "type": "string",
+            "title": "Bio"
+          },
+          "avatarUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatarurl"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "bio"
+        ],
+        "title": "ProfileResponse",
+        "description": "What PATCH /me/profile and POST /me/avatar return: the caller's own profile with\nits current avatar and bio (AC-013, AC-014). `avatar_url` is None when no avatar has\never been uploaded, in which case the public profile shows a default placeholder\ninstead (AC-015)."
+      },
+      "ProfileUpdateRequest": {
+        "properties": {
+          "bio": {
+            "type": "string",
+            "maxLength": 150,
+            "title": "Bio"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bio"
+        ],
+        "title": "ProfileUpdateRequest",
+        "description": "Body of PATCH /me/profile: the new bio to save (AC-013).\n\nA bio longer than BIO_MAX_LENGTH is rejected here, as a standard FastAPI 422\nvalidation error whose message states the length limit, before any handler runs\n(AC-014)."
+      },
+      "PublicProfileResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "bio": {
+            "type": "string",
+            "title": "Bio"
+          },
+          "avatarUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatarurl"
+          },
+          "followersCount": {
+            "type": "integer",
+            "title": "Followerscount",
+            "default": 0
+          },
+          "followingCount": {
+            "type": "integer",
+            "title": "Followingcount",
+            "default": 0
+          },
+          "canEditProfile": {
+            "type": "boolean",
+            "title": "Caneditprofile",
+            "default": false
+          },
+          "canDeletePhotos": {
+            "type": "boolean",
+            "title": "Candeletephotos",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "bio"
+        ],
+        "title": "PublicProfileResponse",
+        "description": "What GET /users/{username} returns: the public profile anyone may view (AC-016),\nan empty bio and the default placeholder avatar when neither has ever been set\n(AC-017), and `can_edit_profile`/`can_delete_photos` set True only when the caller\nis signed in as this same user viewing their own profile (AC-018, TC-065, TC-066)."
+      },
       "SignupRequest": {
         "properties": {
           "email": {
@@ -507,6 +1343,32 @@
         ],
         "title": "SignupResponse",
         "description": "What POST /auth/signup returns: the signed-in session plus the new profile.\n\nNever includes the password: AC-001 requires it is stored only as a hash and never\nreturned."
+      },
+      "UserPhotosResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoResponse"
+            },
+            "type": "array",
+            "title": "Items",
+            "default": []
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextcursor"
+          }
+        },
+        "type": "object",
+        "title": "UserPhotosResponse",
+        "description": "What GET /users/{username}/photos returns: that user's photo grid, newest first\n(AC-016), or an empty `items` list as the empty-state when they have not uploaded\nany photos (AC-017)."
       },
       "ValidationError": {
         "properties": {

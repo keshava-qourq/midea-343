@@ -29,6 +29,7 @@ from app.api_model import ApiModel
 from app.database import get_db
 from app.models import PasswordResetToken, User
 from app.models import Session as SessionModel
+from app.services import avatar_url
 
 ADMIN_ROLE = "admin"
 USER_ROLE = "user"
@@ -54,6 +55,9 @@ class CurrentUser(ApiModel):
     id: str
     email: str
     role: str
+    username: str | None = None
+    bio: str = ""
+    avatar_url: str | None = None
 
 
 def hash_password(password: str) -> str:
@@ -271,4 +275,11 @@ def current_admin(user: Annotated[User, Depends(current_user)]) -> User:
 
 @router.get("/me")
 def me(user: Annotated[User, Depends(current_user)]) -> CurrentUser:
-    return CurrentUser(id=str(getattr(user, _KEY)), email=user.email, role=user.role)
+    return CurrentUser(
+        id=str(getattr(user, _KEY)),
+        email=user.email,
+        role=user.role,
+        username=user.username,
+        bio=user.bio or "",
+        avatar_url=avatar_url(user),
+    )
