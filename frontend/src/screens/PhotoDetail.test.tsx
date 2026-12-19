@@ -280,6 +280,156 @@ describe("Photo: like control (AC-031, AC-032, AC-033)", () => {
   });
 });
 
+describe("Photo: report a photo or comment (AC-045, AC-046)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("[AC-045] reporting a photo I did not create records the report and shows the server's confirmation", async () => {
+    mockGetFor({ photo: makePhoto({ canDelete: false }), comments: [] });
+    const post = vi.spyOn(api, "POST").mockResolvedValue({
+      data: {
+        id: "rep-1",
+        targetType: "photo",
+        photoId: "ph-1",
+        alreadyReported: false,
+        message: "Report recorded. Thank you.",
+      },
+      error: undefined,
+      response: new Response(),
+    });
+
+    renderPhoto();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByTestId("report-photo-btn"));
+    await user.click(screen.getByTestId("send-report-btn"));
+
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/reports", {
+        body: { photoId: "ph-1", reason: undefined },
+      }),
+    );
+    expect(await screen.findByText("Report recorded. Thank you.")).toBeInTheDocument();
+  });
+
+  it("[AC-046] reporting the same photo again tells me it is already reported with no new action required", async () => {
+    mockGetFor({ photo: makePhoto({ canDelete: false }), comments: [] });
+    vi.spyOn(api, "POST").mockResolvedValue({
+      data: {
+        id: "rep-1",
+        targetType: "photo",
+        photoId: "ph-1",
+        alreadyReported: true,
+        message: "You already reported this. It is already in the moderation queue.",
+      },
+      error: undefined,
+      response: new Response(),
+    });
+
+    renderPhoto();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByTestId("report-photo-btn"));
+    await user.click(screen.getByTestId("send-report-btn"));
+
+    expect(
+      await screen.findByText("You already reported this. It is already in the moderation queue."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Report photo" })).toBeInTheDocument();
+  });
+
+  it("[AC-045] reporting a comment I did not create records the report and shows the server's confirmation", async () => {
+    mockGetFor({
+      photo: makePhoto(),
+      comments: [makeComment({ id: "cm-1", canDelete: false })],
+    });
+    const post = vi.spyOn(api, "POST").mockResolvedValue({
+      data: {
+        id: "rep-2",
+        targetType: "comment",
+        commentId: "cm-1",
+        alreadyReported: false,
+        message: "Report recorded. Thank you.",
+      },
+      error: undefined,
+      response: new Response(),
+    });
+
+    renderPhoto();
+    const user = userEvent.setup();
+
+    await screen.findByText("Great shot!");
+    await user.click(screen.getByRole("button", { name: "Report comment" }));
+    await user.click(screen.getByTestId("send-report-btn"));
+
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/reports", {
+        body: { commentId: "cm-1", reason: undefined },
+      }),
+    );
+    expect(await screen.findByText("Report recorded. Thank you.")).toBeInTheDocument();
+    expect(screen.getByText("Reported")).toBeInTheDocument();
+  });
+
+  it("[AC-046] reporting the same comment again tells me it is already reported with no new action required", async () => {
+    mockGetFor({
+      photo: makePhoto(),
+      comments: [makeComment({ id: "cm-1", canDelete: false })],
+    });
+    vi.spyOn(api, "POST").mockResolvedValue({
+      data: {
+        id: "rep-2",
+        targetType: "comment",
+        commentId: "cm-1",
+        alreadyReported: true,
+        message: "You already reported this. It is already in the moderation queue.",
+      },
+      error: undefined,
+      response: new Response(),
+    });
+
+    renderPhoto();
+    const user = userEvent.setup();
+
+    await screen.findByText("Great shot!");
+    await user.click(screen.getByRole("button", { name: "Report comment" }));
+    await user.click(screen.getByTestId("send-report-btn"));
+
+    expect(
+      await screen.findByText("You already reported this. It is already in the moderation queue."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the server's error message when a report cannot be sent", async () => {
+    mockGetFor({ photo: makePhoto({ canDelete: false }), comments: [] });
+    vi.spyOn(api, "POST").mockResolvedValue({
+      data: undefined,
+      error: { code: "forbidden", message: "You cannot report your own photo or comment." },
+      response: new Response(),
+    });
+
+    renderPhoto();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByTestId("report-photo-btn"));
+    await user.click(screen.getByTestId("send-report-btn"));
+
+    expect(
+      await screen.findByText("You cannot report your own photo or comment."),
+    ).toBeInTheDocument();
+  });
+
+  it("[AC-045] shows no report control on a photo I own", async () => {
+    mockGetFor({ photo: makePhoto({ canDelete: true }), comments: [] });
+
+    renderPhoto();
+
+    await screen.findByText("Clear night over Jotunheimen.");
+    expect(screen.queryByTestId("report-photo-btn")).not.toBeInTheDocument();
+  });
+});
+
 describe("Photo: delete control (AC-023, AC-024)", () => {
   afterEach(() => {
     vi.restoreAllMocks();

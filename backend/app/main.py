@@ -28,6 +28,7 @@ from app.routers import (
     password_reset,
     photos,
     profile,
+    reports,
     users,
 )
 from app.routers import auth as signup
@@ -107,6 +108,7 @@ app.include_router(profile.router)
 app.include_router(users.router)
 app.include_router(comments.router)
 app.include_router(notifications.router)
+app.include_router(reports.router)
 
 
 @app.exception_handler(ApiException)

@@ -194,3 +194,36 @@ class Comment(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
     author: Mapped[User] = relationship(User, lazy="joined")
+
+
+REPORT_REASON_COLUMN_LENGTH = 500
+"""Matches schemas.REPORT_REASON_MAX_LENGTH (AC-045): the column never has to hold more
+than the API ever accepts."""
+
+
+class Report(Base):
+    """One user's report of a photo or comment they did not create (US-015): one row per
+    report, added to the admin moderation queue (AC-045).
+
+    Exactly one of `photo_id`/`comment_id` is set, matching ReportCreateRequest.
+    `reason` is optional (AC-045). A given reporter can report a given photo or comment
+    only once: reporting it again returns `already_reported` instead of inserting a
+    second row (AC-046), so the moderation queue's reporter count never double-counts
+    one person.
+    """
+
+    __tablename__ = "reports"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    reporter_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False, index=True
+    )
+    target_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    photo_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("photos.id"), nullable=True, index=True
+    )
+    comment_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("comments.id"), nullable=True, index=True
+    )
+    reason: Mapped[str | None] = mapped_column(String(REPORT_REASON_COLUMN_LENGTH), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

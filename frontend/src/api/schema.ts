@@ -52,10 +52,11 @@ export interface paths {
         put?: never;
         /**
          * Login
-         * @description Check credentials, refuse a banned user and issue a new session token (AC-005,
-         *     AC-006). A wrong password, an unregistered email and a banned user all raise the
-         *     same `INVALID_CREDENTIALS`, so the response never reveals which of those it was
-         *     (NFR-004).
+         * @description Check credentials and issue a new session token (AC-005, AC-006). A wrong
+         *     password and an unregistered email both raise the same `INVALID_CREDENTIALS`, so the
+         *     response never reveals which of those it was (NFR-004); a banned account's correct
+         *     credentials instead raise `ACCOUNT_BANNED`, which states specifically that the
+         *     account is banned (AC-051, TC-146).
          */
         post: operations["login_auth_login_post"];
         delete?: never;
@@ -182,9 +183,55 @@ export interface paths {
         put?: never;
         /**
          * Ban User
-         * @description Ban the user named by `id`, ending every active session of theirs (NFR-003).
+         * @description Ban the user named by `id`, ending every active session of theirs (NFR-003),
+         *     blocking their further sign-in (AC-051) and hiding their content from public views
+         *     (AC-050). Denied to a non-admin caller by `current_admin` (AC-052, NFR-006).
          */
         post: operations["ban_user_admin_users__id__ban_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/moderation/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Moderation Queue
+         * @description List every unresolved reported photo and comment, with its reason and reporter
+         *     count, for admin review (AC-047). Denied to a non-admin caller by `current_admin`
+         *     (AC-048, NFR-006).
+         */
+        get: operations["get_moderation_queue_admin_moderation_queue_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/moderation/{report_id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove Reported Content
+         * @description Remove the content named by the report `report_id` everywhere in the app and
+         *     resolve the report (AC-049). Denied to a non-admin caller by `current_admin`
+         *     (AC-048, NFR-006).
+         */
+        post: operations["remove_reported_content_admin_moderation__report_id__remove_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -494,6 +541,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report Item
+         * @description Report the photo or comment named by `body`, adding it to the admin moderation
+         *     queue (AC-045); reporting the same item again returns `already_reported=True`
+         *     instead of creating a duplicate (AC-046).
+         */
+        post: operations["report_item_reports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -764,6 +833,56 @@ export interface components {
             message: string;
         };
         /**
+         * ModerationQueueItem
+         * @description One reported item in the admin moderation queue (AC-047): either a photo or a
+         *     comment, its report reason and how many distinct users have reported it.
+         */
+        ModerationQueueItem: {
+            /** Reportid */
+            reportId: string;
+            /** Targettype */
+            targetType: string;
+            /** Photoid */
+            photoId?: string | null;
+            /** Commentid */
+            commentId?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Reportercount
+             * @default 0
+             */
+            reporterCount: number;
+            /** Createdat */
+            createdAt: string;
+        };
+        /**
+         * ModerationQueueResponse
+         * @description What GET /admin/moderation/queue returns: every unresolved reported photo and
+         *     comment, with its reason and reporter count (AC-047).
+         */
+        ModerationQueueResponse: {
+            /**
+             * Items
+             * @default []
+             */
+            items: components["schemas"]["ModerationQueueItem"][];
+        };
+        /**
+         * ModerationRemoveResponse
+         * @description What POST /admin/moderation/{report_id}/remove returns once the reported content
+         *     is removed everywhere and its report resolved (AC-049).
+         */
+        ModerationRemoveResponse: {
+            /** Reportid */
+            reportId: string;
+            /**
+             * Message
+             * @default Content removed and report resolved.
+             */
+            message: string;
+        };
+        /**
          * NotificationListResponse
          * @description What GET /notifications returns: every notification addressed to the caller,
          *     newest first (AC-043).
@@ -1007,6 +1126,50 @@ export interface components {
             canDeletePhotos: boolean;
         };
         /**
+         * ReportCreateRequest
+         * @description Body of POST /reports: the single photo or comment being reported, and an
+         *     optional reason (AC-045). Exactly one of `photo_id` and `comment_id` must be given;
+         *     giving both or neither is rejected here, as a standard FastAPI 422 validation
+         *     error, before any handler runs.
+         */
+        ReportCreateRequest: {
+            /** Photoid */
+            photoId?: string | null;
+            /** Commentid */
+            commentId?: string | null;
+            /** Reason */
+            reason?: string | null;
+        };
+        /**
+         * ReportResponse
+         * @description What POST /reports returns: the recorded report, with `already_reported` False
+         *     and a confirmation message the first time the caller reports this item (AC-045),
+         *     and True with a message saying so, with no new report created, on a later report of
+         *     the same item by the same caller (AC-046).
+         */
+        ReportResponse: {
+            /** Id */
+            id: string;
+            /** Targettype */
+            targetType: string;
+            /** Photoid */
+            photoId?: string | null;
+            /** Commentid */
+            commentId?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Alreadyreported
+             * @default false
+             */
+            alreadyReported: boolean;
+            /**
+             * Message
+             * @default Report recorded. Thank you.
+             */
+            message: string;
+        };
+        /**
          * SignupRequest
          * @description Body of POST /auth/signup: the three fields a new account needs.
          *
@@ -1183,6 +1346,15 @@ export interface operations {
             };
             /** @description Incorrect email or password. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description This account has been banned. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1399,6 +1571,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BanUserResponse"];
+                };
+            };
+            /** @description This user does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_moderation_queue_admin_moderation_queue_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModerationQueueResponse"];
+                };
+            };
+        };
+    };
+    remove_reported_content_admin_moderation__report_id__remove_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModerationRemoveResponse"];
+                };
+            };
+            /** @description This report does not exist or has already been resolved. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Validation Error */
@@ -2046,6 +2287,57 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    report_item_reports_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportResponse"];
+                };
+            };
+            /** @description You cannot report your own photo or comment. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description This comment does not exist or has already been deleted. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

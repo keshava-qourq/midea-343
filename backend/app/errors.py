@@ -124,3 +124,28 @@ COMMENT_DELETE_FORBIDDEN = ApiError(
 )
 """Returned by DELETE /comments/{id} when the caller is neither the comment's author nor
 the photo's owner (AC-036, TC-102)."""
+
+CANNOT_REPORT_OWN_CONTENT = ApiError(
+    code="CANNOT_REPORT_OWN_CONTENT",
+    status=403,
+    message="You cannot report your own photo or comment.",
+)
+"""Returned by POST /reports when the caller created the photo or comment they are
+trying to report (TC-130, TC-131)."""
+
+REPORT_NOT_FOUND = ApiError(
+    code="REPORT_NOT_FOUND",
+    status=404,
+    message="This report does not exist or has already been resolved.",
+)
+"""Returned by POST /admin/moderation/{report_id}/remove when no such unresolved report
+exists."""
+
+ACCOUNT_BANNED = ApiError(
+    code="ACCOUNT_BANNED",
+    status=403,
+    message="This account has been banned.",
+)
+"""Returned by POST /auth/login when the account's credentials are correct but it has
+been banned (AC-051, TC-146): unlike a wrong password or an unregistered email, this
+tells the caller specifically that their account is banned."""

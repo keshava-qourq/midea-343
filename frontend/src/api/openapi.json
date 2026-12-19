@@ -90,7 +90,7 @@
           "Auth"
         ],
         "summary": "Login",
-        "description": "Check credentials, refuse a banned user and issue a new session token (AC-005,\nAC-006). A wrong password, an unregistered email and a banned user all raise the\nsame `INVALID_CREDENTIALS`, so the response never reveals which of those it was\n(NFR-004).",
+        "description": "Check credentials and issue a new session token (AC-005, AC-006). A wrong\npassword and an unregistered email both raise the same `INVALID_CREDENTIALS`, so the\nresponse never reveals which of those it was (NFR-004); a banned account's correct\ncredentials instead raise `ACCOUNT_BANNED`, which states specifically that the\naccount is banned (AC-051, TC-146).",
         "operationId": "login_auth_login_post",
         "requestBody": {
           "content": {
@@ -115,6 +115,16 @@
           },
           "401": {
             "description": "Incorrect email or password.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account has been banned.",
             "content": {
               "application/json": {
                 "schema": {
@@ -389,7 +399,7 @@
           "Admin"
         ],
         "summary": "Ban User",
-        "description": "Ban the user named by `id`, ending every active session of theirs (NFR-003).",
+        "description": "Ban the user named by `id`, ending every active session of theirs (NFR-003),\nblocking their further sign-in (AC-051) and hiding their content from public views\n(AC-050). Denied to a non-admin caller by `current_admin` (AC-052, NFR-006).",
         "operationId": "ban_user_admin_users__id__ban_post",
         "security": [
           {
@@ -414,6 +424,101 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BanUserResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This user does not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/moderation/queue": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Get Moderation Queue",
+        "description": "List every unresolved reported photo and comment, with its reason and reporter\ncount, for admin review (AC-047). Denied to a non-admin caller by `current_admin`\n(AC-048, NFR-006).",
+        "operationId": "get_moderation_queue_admin_moderation_queue_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModerationQueueResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/admin/moderation/{report_id}/remove": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Remove Reported Content",
+        "description": "Remove the content named by the report `report_id` everywhere in the app and\nresolve the report (AC-049). Denied to a non-admin caller by `current_admin`\n(AC-048, NFR-006).",
+        "operationId": "remove_reported_content_admin_moderation__report_id__remove_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModerationRemoveResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This report does not exist or has already been resolved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -1337,6 +1442,73 @@
         ]
       }
     },
+    "/reports": {
+      "post": {
+        "tags": [
+          "Reports"
+        ],
+        "summary": "Report Item",
+        "description": "Report the photo or comment named by `body`, adding it to the admin moderation\nqueue (AC-045); reporting the same item again returns `already_reported=True`\ninstead of creating a duplicate (AC-046).",
+        "operationId": "report_item_reports_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This comment does not exist or has already been deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You cannot report your own photo or comment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -1789,6 +1961,102 @@
         "title": "LogoutResponse",
         "description": "What POST /auth/logout returns once the current session token is revoked (AC-007)."
       },
+      "ModerationQueueItem": {
+        "properties": {
+          "reportId": {
+            "type": "string",
+            "title": "Reportid"
+          },
+          "targetType": {
+            "type": "string",
+            "title": "Targettype"
+          },
+          "photoId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photoid"
+          },
+          "commentId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commentid"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "reporterCount": {
+            "type": "integer",
+            "title": "Reportercount",
+            "default": 0
+          },
+          "createdAt": {
+            "type": "string",
+            "title": "Createdat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reportId",
+          "targetType",
+          "createdAt"
+        ],
+        "title": "ModerationQueueItem",
+        "description": "One reported item in the admin moderation queue (AC-047): either a photo or a\ncomment, its report reason and how many distinct users have reported it."
+      },
+      "ModerationQueueResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ModerationQueueItem"
+            },
+            "type": "array",
+            "title": "Items",
+            "default": []
+          }
+        },
+        "type": "object",
+        "title": "ModerationQueueResponse",
+        "description": "What GET /admin/moderation/queue returns: every unresolved reported photo and\ncomment, with its reason and reporter count (AC-047)."
+      },
+      "ModerationRemoveResponse": {
+        "properties": {
+          "reportId": {
+            "type": "string",
+            "title": "Reportid"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "Content removed and report resolved."
+          }
+        },
+        "type": "object",
+        "required": [
+          "reportId"
+        ],
+        "title": "ModerationRemoveResponse",
+        "description": "What POST /admin/moderation/{report_id}/remove returns once the reported content\nis removed everywhere and its report resolved (AC-049)."
+      },
       "NotificationListResponse": {
         "properties": {
           "items": {
@@ -2168,6 +2436,109 @@
         ],
         "title": "PublicProfileResponse",
         "description": "What GET /users/{username} returns: the public profile anyone may view (AC-016),\nan empty bio and the default placeholder avatar when neither has ever been set\n(AC-017), and `can_edit_profile`/`can_delete_photos` set True only when the caller\nis signed in as this same user viewing their own profile (AC-018, TC-065, TC-066)."
+      },
+      "ReportCreateRequest": {
+        "properties": {
+          "photoId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photoid"
+          },
+          "commentId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commentid"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "title": "ReportCreateRequest",
+        "description": "Body of POST /reports: the single photo or comment being reported, and an\noptional reason (AC-045). Exactly one of `photo_id` and `comment_id` must be given;\ngiving both or neither is rejected here, as a standard FastAPI 422 validation\nerror, before any handler runs."
+      },
+      "ReportResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "targetType": {
+            "type": "string",
+            "title": "Targettype"
+          },
+          "photoId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photoid"
+          },
+          "commentId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commentid"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "alreadyReported": {
+            "type": "boolean",
+            "title": "Alreadyreported",
+            "default": false
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "Report recorded. Thank you."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "targetType"
+        ],
+        "title": "ReportResponse",
+        "description": "What POST /reports returns: the recorded report, with `already_reported` False\nand a confirmation message the first time the caller reports this item (AC-045),\nand True with a message saying so, with no new report created, on a later report of\nthe same item by the same caller (AC-046)."
       },
       "SignupRequest": {
         "properties": {
