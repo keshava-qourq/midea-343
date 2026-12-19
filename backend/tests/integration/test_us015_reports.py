@@ -61,12 +61,14 @@ def _upload_completed_photo(owner: TestClient, caption: str, filename: str) -> s
     return photo_id
 
 
-def test_tc128_report_a_photo_adds_it_to_the_moderation_queue(client: TestClient) -> None:
+def test_tc128_report_a_photo_adds_it_to_the_moderation_queue(
+    client: TestClient, admin_client: TestClient
+) -> None:
     maria = _signed_up(client, "maria128")
     photo_id = _upload_completed_photo(maria, "Maria's photo", "photo-128.jpg")
 
     alice = _signed_up(TestClient(app), "alice128")
-    sam = _signed_up(TestClient(app), "sam128_admin")
+    sam = admin_client
 
     report_response = alice.post(
         "/reports", json={"photoId": photo_id, "reason": "Inappropriate content"}
@@ -92,7 +94,9 @@ def test_tc128_report_a_photo_adds_it_to_the_moderation_queue(client: TestClient
     # is written exactly as the case says, see risk.
 
 
-def test_tc129_report_a_comment_without_a_reason(client: TestClient) -> None:
+def test_tc129_report_a_comment_without_a_reason(
+    client: TestClient, admin_client: TestClient
+) -> None:
     chris = _signed_up(client, "chris129")
     photo_id = _upload_completed_photo(chris, "Chris's photo", "photo-129.jpg")
 
@@ -101,7 +105,7 @@ def test_tc129_report_a_comment_without_a_reason(client: TestClient) -> None:
     comment_id = comment_response.json()["id"]
 
     bob = _signed_up(TestClient(app), "bob129")
-    sam = _signed_up(TestClient(app), "sam129_admin")
+    sam = admin_client
 
     report_response = bob.post("/reports", json={"commentId": comment_id})
     assert report_response.status_code == 201, report_response.text

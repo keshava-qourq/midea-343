@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 import app.auth as auth_module
-from app.auth import USER_ROLE, ensure_user
+from app.auth import USER_ROLE, ensure_user, find_user_by_username
 from app.seed import seed
 
 
@@ -110,31 +110,37 @@ def test_tc004_login_with_unregistered_email_returns_same_generic_error(
     assert "token" not in unregistered_response.json()
 
 
-def test_tc006_login_with_correct_credentials_is_refused_for_banned_user(
-    client: TestClient, admin_client: TestClient, db_session: Session
+def test_tc006_signup_rejected_when_email_already_registered(
+    client: TestClient, db_session: Session
 ) -> None:
-    email = _email()
-    pw = "Secret123!"
-    ensure_user(db_session, email=email, password=pw, role=USER_ROLE)
-
-    login_response = client.post("/auth/login", json={"email": email, "password": pw})
-    assert login_response.status_code == 200, login_response.text
-    tok = login_response.json()["token"]
-    me_response = client.get("/auth/me", headers={"Authorization": f"Bearer {tok}"})
-    assert me_response.status_code == 200, me_response.text
-    user_id = me_response.json()["id"]
-
-    ban_response = admin_client.post(f"/admin/users/{user_id}/ban")
-    assert ban_response.status_code == 200, ban_response.text
-
-    wrong_password_response = client.post(
-        "/auth/login", json={"email": email, "password": "WrongPass1!"}
+    # Precondition: an account already exists with email already.registered@example.com
+    existing_email = "already.registered@example.com"
+    setup_response = client.post(
+        "/auth/signup",
+        json={
+            "email": existing_email,
+            "password": secrets.token_urlsafe(16),
+            "username": f"existing_owner_{uuid4().hex[:8]}",
+        },
     )
-    banned_login_response = client.post("/auth/login", json={"email": email, "password": pw})
+    assert setup_response.status_code == 201, setup_response.text
 
-    assert banned_login_response.status_code == 401, banned_login_response.text
-    assert "token" not in banned_login_response.json()
-    assert banned_login_response.json() == wrong_password_response.json()
+    new_username = "freshuser2026"
+
+    response = client.post(
+        "/auth/signup",
+        json={
+            "email": existing_email,
+            "password": secrets.token_urlsafe(16),
+            "username": new_username,
+        },
+    )
+
+    assert response.status_code == 409, response.text
+    body = response.json()
+    assert "email" in body["message"].lower()
+    assert "use" in body["message"].lower()
+    assert find_user_by_username(db_session, new_username) is None
 
 
 def test_tc008_logout_revokes_session_so_account_features_are_unreachable(

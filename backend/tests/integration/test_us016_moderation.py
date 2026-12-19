@@ -65,6 +65,7 @@ def _upload_completed_photo(owner: TestClient, caption: str, filename: str) -> s
 
 def test_tc136_admin_retrieves_moderation_queue_with_reason_and_reporter_count(
     client: TestClient,
+    admin_client: TestClient,
 ) -> None:
     bob = _signed_up(client, "bob136")
     photo_id = _upload_completed_photo(bob, "Bob's photo", "photo-136.jpg")
@@ -75,7 +76,7 @@ def test_tc136_admin_retrieves_moderation_queue_with_reason_and_reporter_count(
 
     alice = _signed_up(TestClient(app), "alice136")
     carol = _signed_up(TestClient(app), "carol136")
-    maria = _signed_up(TestClient(app), "maria136_admin")
+    maria = admin_client
 
     first_report = alice.post("/reports", json={"photoId": photo_id, "reason": "Nudity"})
     assert first_report.status_code == 201, first_report.text
@@ -112,12 +113,13 @@ def test_tc138_non_admin_is_denied_access_to_moderation_queue(auth_client: TestC
 
 def test_tc140_admin_removes_a_reported_photo_and_it_is_gone_everywhere_report_resolved(
     client: TestClient,
+    admin_client: TestClient,
 ) -> None:
     bob = _signed_up(client, "bob140")
     photo_id = _upload_completed_photo(bob, "Bob's photo", "photo-140.jpg")
 
     carol = _signed_up(TestClient(app), "carol140")
-    maria = _signed_up(TestClient(app), "maria140_admin")
+    maria = admin_client
 
     report_response = carol.post("/reports", json={"photoId": photo_id, "reason": "Harassment"})
     assert report_response.status_code == 201, report_response.text
@@ -170,14 +172,15 @@ def test_tc141_non_admin_cannot_remove_reported_content(client: TestClient) -> N
 
 def test_tc142_admin_removes_a_reported_comment_and_it_is_gone_everywhere(
     client: TestClient,
+    admin_client: TestClient,
 ) -> None:
     eve = _signed_up(client, "eve142")
     photo_id = _upload_completed_photo(eve, "Eve's photo", "photo-142.jpg")
 
     frank = _signed_up(TestClient(app), "frank142")
-    maria = _signed_up(TestClient(app), "maria142_admin")
+    maria = admin_client
 
-    comment_response = frank.post(f"/photos/{photo_id}/comments", json={"text": "Spammy comment"})
+    comment_response = eve.post(f"/photos/{photo_id}/comments", json={"text": "Spammy comment"})
     assert comment_response.status_code == 201, comment_response.text
     comment_id = comment_response.json()["id"]
 
