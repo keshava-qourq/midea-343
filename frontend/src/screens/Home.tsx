@@ -8,6 +8,7 @@ import { brand } from "@/lib/brand";
 import { useNavigate } from "@/lib/navigate";
 import { api } from "@/api/client";
 import { clearSessionToken, getSessionToken } from "@/lib/api";
+import { PhotoUpload } from "@/blocks/photo-upload";
 
 const { Button, Input, Textarea, Label, Select, Avatar, Separator, Stat, Empty } = UI;
 
@@ -370,17 +371,11 @@ export default function Screen() {
   const [notifs, setNotifs] = React.useState(SEED_NOTIFS);
   const [trayOpen, setTrayOpen] = React.useState(false);
   const [logoutOpen, setLogoutOpen] = React.useState(false);
-
-  const [file, setFile] = React.useState(null);
-  const [caption, setCaption] = React.useState("");
-  const [upErr, setUpErr] = React.useState({});
-  const [phase, setPhase] = React.useState("idle");
-  const [progress, setProgress] = React.useState(0);
+  const [justPosted, setJustPosted] = React.useState(false);
 
   const bellRef = React.useRef(null);
   const trayRef = React.useRef(null);
   const logoutRef = React.useRef(null);
-  const fileInputRef = React.useRef(null);
 
   const unread = notifs.filter((n) => !n.is_read).length;
 
@@ -433,36 +428,6 @@ export default function Screen() {
     };
   }, [trayOpen, logoutOpen]);
 
-  React.useEffect(() => {
-    if (phase !== "uploading") return;
-    const t = setInterval(() => setProgress((p) => Math.min(100, p + 20)), 180);
-    return () => clearInterval(t);
-  }, [phase]);
-
-  React.useEffect(() => {
-    if (phase !== "uploading" || progress < 100) return;
-    setPosts((prev) => [
-      {
-        id: "ph_8147",
-        username: ME.username,
-        display_name: ME.display_name,
-        caption: caption.trim() || "No caption",
-        like_count: 0,
-        liked: false,
-        created_at: "Just now",
-        comments: [],
-        comment_count: 0,
-        isNew: true,
-        exif_stripped: true,
-      },
-      ...prev,
-    ]);
-    setPhase("done");
-    setCaption("");
-    setFile(null);
-    if (fileInputRef.current) fileInputRef.current.value = "";
-  }, [phase, progress, caption]);
-
   const doLogout = async () => {
     try {
       await api.POST("/auth/logout");
@@ -498,46 +463,6 @@ export default function Screen() {
           : p,
       ),
     );
-
-  const onFile = (e) => {
-    const f = e.target.files && e.target.files[0];
-    if (!f) {
-      setFile(null);
-      return;
-    }
-    if (f.type !== "image/jpeg" && f.type !== "image/png") {
-      setFile(null);
-      setUpErr({
-        file: "JPG or PNG only. " + f.name + " is " + (f.type || "an unrecognised type") + ".",
-      });
-      return;
-    }
-    if (f.size > MAX_BYTES) {
-      setFile(null);
-      setUpErr({
-        file: "That file is " + (f.size / 1048576).toFixed(1) + " MB. The limit is 5 MB.",
-      });
-      return;
-    }
-    setUpErr({});
-    setPhase("idle");
-    setFile({ name: f.name, size: f.size });
-  };
-
-  const submitUpload = (e) => {
-    e.preventDefault();
-    const errs = {};
-    if (!file) errs.file = "Choose a JPG or PNG to upload.";
-    if (caption.trim().length > CAPTION_MAX)
-      errs.caption =
-        "Captions stop at 180 characters. Remove " + (caption.trim().length - CAPTION_MAX) + ".";
-    setUpErr(errs);
-    if (Object.keys(errs).length) return;
-    setProgress(0);
-    setPhase("uploading");
-  };
-
-  const busy = phase === "uploading";
 
   return (
     <div
@@ -825,126 +750,31 @@ export default function Screen() {
             <p className="mt-1 text-xs" style={{ color: MUTED }}>
               JPG or PNG, up to 5 MB. Location data is stripped before it is stored.
             </p>
-
-            <form onSubmit={submitUpload} className="mt-4 space-y-4" noValidate>
-              <div className="space-y-2">
-                <Label htmlFor="photo-file">Photo file</Label>
-                <Input
-                  id="photo-file"
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/jpeg,image/png"
-                  onChange={onFile}
-                  disabled={busy}
-                  aria-invalid={upErr.file ? "true" : undefined}
-                  aria-describedby={upErr.file ? "photo-file-err" : "photo-file-hint"}
-                  className="mf w-full text-sm"
-                />
-                {file ? (
-                  <p
-                    id="photo-file-hint"
-                    className="text-xs"
-                    style={{ color: MUTED, fontVariantNumeric: "tabular-nums" }}
-                  >
-                    {file.name} · {(file.size / 1048576).toFixed(1)} MB
-                  </p>
-                ) : (
-                  <p id="photo-file-hint" className="text-xs" style={{ color: MUTED }}>
-                    Nothing selected yet.
-                  </p>
-                )}
-                {upErr.file ? (
-                  <p id="photo-file-err" role="alert" className="flex items-start gap-2 text-xs">
-                    <AlertCircle size={14} aria-hidden="true" /> {upErr.file}
-                  </p>
-                ) : null}
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="photo-caption">Caption</Label>
-                <Textarea
-                  id="photo-caption"
-                  rows={3}
-                  value={caption}
-                  disabled={busy}
-                  onChange={(e) => setCaption(e.target.value)}
-                  placeholder="Where it was taken, or why it matters"
-                  aria-invalid={upErr.caption ? "true" : undefined}
-                  aria-describedby={upErr.caption ? "photo-caption-err" : "photo-caption-count"}
-                  className="mf w-full"
-                />
-                <p
-                  id="photo-caption-count"
-                  className="text-xs"
-                  style={{ color: MUTED, fontVariantNumeric: "tabular-nums" }}
-                >
-                  {caption.length}/{CAPTION_MAX}
-                </p>
-                {upErr.caption ? (
-                  <p id="photo-caption-err" role="alert" className="flex items-start gap-2 text-xs">
-                    <AlertCircle size={14} aria-hidden="true" /> {upErr.caption}
-                  </p>
-                ) : null}
-              </div>
-
-              {busy ? (
-                <div className="space-y-2">
-                  <p
-                    className="text-xs"
-                    style={{ color: MUTED, fontVariantNumeric: "tabular-nums" }}
-                  >
-                    Uploading and making a thumbnail, {progress}%
-                  </p>
-                  <div
-                    role="progressbar"
-                    aria-label="Upload progress"
-                    aria-valuenow={progress}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    className="h-1 w-full"
-                    style={{ backgroundColor: brand.neutralColor + "26" }}
-                  >
-                    <div
-                      className="h-1 transition-all duration-150"
-                      style={{ width: progress + "%", backgroundColor: brand.accentColor }}
-                    />
-                  </div>
-                </div>
-              ) : null}
-
-              <Button
-                type="submit"
-                disabled={busy}
-                className="mf w-full justify-center"
-                style={{
-                  backgroundColor: busy ? brand.neutralColor : brand.accentColor,
-                  color: brand.backgroundColor,
-                  borderRadius: 1,
+            <div className="mt-4">
+              <PhotoUpload
+                onUploaded={() => {
+                  setJustPosted(true);
                 }}
+              />
+            </div>
+            {justPosted ? (
+              <div
+                className="mfFade mt-3 border p-3"
+                style={{ borderColor: brand.accentColor, borderRadius: 1 }}
               >
-                <Upload size={14} aria-hidden="true" /> {busy ? "Posting…" : "Post photo"}
-              </Button>
-
-              {phase === "done" ? (
-                <div
-                  className="mfFade border p-3"
-                  style={{ borderColor: brand.accentColor, borderRadius: 1 }}
+                <p className="flex items-center gap-2 text-sm">
+                  <CheckCircle size={16} aria-hidden="true" /> Posted. It is on your profile grid.
+                </p>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="mf mt-2"
+                  onClick={() => navigate("profile")}
                 >
-                  <p className="flex items-center gap-2 text-sm">
-                    <CheckCircle size={16} aria-hidden="true" /> Posted. It is at the top of your
-                    feed.
-                  </p>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="mf mt-2"
-                    onClick={() => navigate("profile")}
-                  >
-                    See it on your profile
-                  </Button>
-                </div>
-              ) : null}
-            </form>
+                  See it on your profile
+                </Button>
+              </div>
+            ) : null}
           </section>
 
           <section className="border p-4" style={{ borderColor: HAIR, borderRadius: 1 }}>
