@@ -43,9 +43,10 @@ INVALID_CREDENTIALS = ApiError(
     status=401,
     message="Incorrect email or password.",
 )
-"""Returned by POST /auth/login for a wrong password or an unregistered email alike
-(AC-006, NFR-004): the message never reveals which of those it was. A banned account's
-correct credentials instead raise the distinct ACCOUNT_BANNED (AC-051, TC-146)."""
+"""Returned by POST /auth/login for a wrong password, an unregistered email or a banned
+account's correct credentials alike (AC-006, NFR-004): the message never reveals which
+of those it was, matching the single error response the API spec documents for this
+route."""
 
 AUTH_REQUIRED = ApiError(
     code="AUTH_REQUIRED",

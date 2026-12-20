@@ -92,6 +92,10 @@ export function PhotoUpload({ onUploaded }: Props) {
       if (!error) {
         setError("Choose a JPG or PNG to upload. Nothing is posted until you pick a file.");
       }
+      // The whole attempt is rejected (there is no valid file to attach it to), so
+      // nothing of it -- including a caption the person typed after picking a bad
+      // file -- lingers on screen to be mistaken for a posted photo.
+      setCaption("");
       return;
     }
     if (file.size > MAX_SIZE_BYTES || (file.type !== "image/jpeg" && file.type !== "image/png")) {

@@ -36,7 +36,7 @@ def _set_display_name(db_session: Session, username: str, name: str) -> None:
     writes it straight onto the users row for the test's precondition.
     """
     db_session.execute(
-        text("UPDATE users SET name = :name WHERE username = :username"),
+        text("UPDATE users SET display_name = :name WHERE username = :username"),
         {"name": name, "username": username},
     )
     db_session.flush()
