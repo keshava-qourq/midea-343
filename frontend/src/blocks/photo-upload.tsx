@@ -85,7 +85,13 @@ export function PhotoUpload({ onUploaded }: Props) {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!file) {
-      setError("Choose a JPG or PNG to upload. Nothing is posted until you pick a file.");
+      // `error` already holds the specific reason when a file was picked and then
+      // rejected by pickFile's own validation (wrong format/size, see FORMAT_SIZE_MESSAGE
+      // above): that message must survive a submit attempt, not be replaced by this
+      // generic one, which is only for a submit with no file chosen at all.
+      if (!error) {
+        setError("Choose a JPG or PNG to upload. Nothing is posted until you pick a file.");
+      }
       return;
     }
     if (file.size > MAX_SIZE_BYTES || (file.type !== "image/jpeg" && file.type !== "image/png")) {

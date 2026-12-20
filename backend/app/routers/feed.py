@@ -17,12 +17,12 @@ from app.database import get_db
 from app.errors import AUTH_REQUIRED
 from app.models import Photo, User
 from app.schemas import FEED_EMPTY_STATE_MESSAGE, FeedItem, FeedResponse
-from app.services import feed_photos_page
+from app.services import feed_photos_page, likes_count, list_comments_for_photo
 
 router = APIRouter(tags=["Feed"])
 
 
-def _to_feed_item(photo: Photo) -> FeedItem:
+def _to_feed_item(photo: Photo, db: DbSession) -> FeedItem:
     owner = photo.owner
     return FeedItem(
         id=photo.id,
@@ -30,8 +30,8 @@ def _to_feed_item(photo: Photo) -> FeedItem:
         thumbnail_url=f"/photos/{photo.id}/thumbnail" if photo.thumbnail_key else None,
         caption=photo.caption,
         owner_username=owner.username or owner.email,
-        likes_count=0,
-        comments_count=0,
+        likes_count=likes_count(db, photo.id),
+        comments_count=len(list_comments_for_photo(db, photo.id)),
         created_at=photo.created_at.isoformat(),
     )
 
@@ -50,7 +50,7 @@ def get_feed(
     list with `empty_state_message` set when the caller follows no one, or those they
     follow have no photos (AC-029)."""
     photos, next_cursor = feed_photos_page(db, user.id, cursor)
-    items = [_to_feed_item(photo) for photo in photos]
+    items = [_to_feed_item(photo, db) for photo in photos]
     return FeedResponse(
         items=items,
         empty_state_message=None if items else FEED_EMPTY_STATE_MESSAGE,

@@ -34,7 +34,10 @@ from app.services import (
     followers_count,
     following_count,
     get_user_by_username_or_404,
+    has_liked,
     is_own_profile,
+    likes_count,
+    list_comments_for_photo,
     public_avatar_url,
     search_users,
     user_photos_page,
@@ -138,10 +141,11 @@ def get_user_photos(
             status=photo.status,
             photo_url=f"/photos/{photo.id}/image",
             thumbnail_url=f"/photos/{photo.id}/thumbnail" if photo.thumbnail_key else None,
-            likes_count=0,
-            comments_count=0,
+            likes_count=likes_count(db, photo.id),
+            comments_count=len(list_comments_for_photo(db, photo.id)),
             created_at=photo.created_at.isoformat(),
             can_delete=is_owner,
+            liked_by_me=viewer is not None and has_liked(db, photo.id, viewer.id),
         )
         for photo in photos
     ]

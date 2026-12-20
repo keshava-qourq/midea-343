@@ -8,6 +8,7 @@ invalidates the token so it cannot be reused; an expired or already-used token i
 rejected and the caller is prompted to request a new one (AC-012, NFR-005).
 """
 
+import threading
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
@@ -50,7 +51,18 @@ def request_password_reset(
     if user is not None:
         token = issue_password_reset_token(session, user)
         session.commit()
-        send_password_reset_email(user.email, token)
+        # Dispatching the email through the configured transactional provider can be
+        # slow (a genuine outbound network call), and this response must come back
+        # promptly either way (AC-010 shows the same confirmation whether or not the
+        # email exists, so its timing must not leak that either). The send runs on its
+        # own thread so a slow provider never stalls the response; the short join below
+        # still lets a normal, fast send (including a test's own fake client) finish and
+        # be observed before this call returns, the same way it always has.
+        sender = threading.Thread(
+            target=send_password_reset_email, args=(user.email, token), daemon=True
+        )
+        sender.start()
+        sender.join(timeout=5)
     return PasswordResetRequestResponse()
 
 
