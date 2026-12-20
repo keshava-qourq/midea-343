@@ -8,12 +8,12 @@
 | GET | /admin/moderation/queue | get_moderation_queue | `backend/app/routers/admin.py:60` | — |
 | POST | /admin/moderation/{report_id}/remove | remove_reported_content | `backend/app/routers/admin.py:84` | — |
 | POST | /admin/users/{id}/ban | ban_user | `backend/app/routers/admin.py:36` | — |
-| POST | /auth/login | login | `backend/app/routers/auth.py:78` | Check credentials and issue a new session token (AC-005, AC-006). A wrong |
-| POST | /auth/logout | logout | `backend/app/routers/auth.py:110` | — |
+| POST | /auth/login | login | `backend/app/routers/auth.py:77` | Check credentials and issue a new session token (AC-005, AC-006). A wrong |
+| POST | /auth/logout | logout | `backend/app/routers/auth.py:104` | — |
 | GET | /auth/me | me | `backend/app/auth.py:276` | — |
-| POST | /auth/password-reset/confirm | confirm_password_reset | `backend/app/routers/password_reset.py:57` | — |
-| POST | /auth/password-reset/request | request_password_reset | `backend/app/routers/password_reset.py:39` | — |
-| POST | /auth/signup | signup | `backend/app/routers/auth.py:49` | Create the account described by `body` and sign the new user in. |
+| POST | /auth/password-reset/confirm | confirm_password_reset | `backend/app/routers/password_reset.py:69` | — |
+| POST | /auth/password-reset/request | request_password_reset | `backend/app/routers/password_reset.py:40` | — |
+| POST | /auth/signup | signup | `backend/app/routers/auth.py:48` | Create the account described by `body` and sign the new user in. |
 | DELETE | /comments/{id} | delete_a_comment | `backend/app/routers/comments.py:109` | — |
 | GET | /explore | get_explore | `backend/app/routers/explore.py:23` | — |
 | GET | /feed | get_feed | `backend/app/routers/feed.py:39` | — |
@@ -31,13 +31,13 @@
 | POST | /photos/{id}/like | toggle_photo_like | `backend/app/routers/photos.py:189` | — |
 | GET | /photos/{id}/thumbnail | get_photo_thumbnail | `backend/app/routers/photos.py:231` | The thumbnail bytes `thumbnail_url` points at, once processing has completed. |
 | POST | /reports | report_item | `backend/app/routers/reports.py:35` | — |
-| GET | /search/users | search_users_endpoint | `backend/app/routers/users.py:208` | — |
+| GET | /search/users | search_users_endpoint | `backend/app/routers/users.py:212` | — |
 | GET | /static/avatars/default-placeholder.png | get_default_avatar_image | `backend/app/routers/profile.py:111` | The default placeholder avatar shown in place of `avatar_url` when a user has |
-| GET | /users/{username} | get_public_profile | `backend/app/routers/users.py:75` | — |
+| GET | /users/{username} | get_public_profile | `backend/app/routers/users.py:78` | — |
 | GET | /users/{username}/avatar/image | get_avatar_image | `backend/app/routers/profile.py:99` | The avatar bytes `avatar_url` points at (AC-013). |
-| DELETE | /users/{username}/follow | unfollow_user | `backend/app/routers/users.py:178` | — |
-| POST | /users/{username}/follow | follow_user | `backend/app/routers/users.py:151` | — |
-| GET | /users/{username}/photos | get_user_photos | `backend/app/routers/users.py:109` | — |
+| DELETE | /users/{username}/follow | unfollow_user | `backend/app/routers/users.py:182` | — |
+| POST | /users/{username}/follow | follow_user | `backend/app/routers/users.py:155` | — |
+| GET | /users/{username}/photos | get_user_photos | `backend/app/routers/users.py:112` | — |
 <!-- sdlc:auto:end endpoints -->
 
 <!-- sdlc:auto:start drift -->
@@ -51,5 +51,5 @@
 <!-- sdlc:auto:end drift -->
 
 <!-- sdlc:auto:start source -->
-Generated from commit `aa3a250`
+Generated from commit `35d78ef`
 <!-- sdlc:auto:end source -->
