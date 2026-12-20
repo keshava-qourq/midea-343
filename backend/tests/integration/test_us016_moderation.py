@@ -144,12 +144,15 @@ def test_tc140_admin_removes_a_reported_photo_and_it_is_gone_everywhere_report_r
     )
 
 
-def test_tc141_non_admin_cannot_remove_reported_content(client: TestClient) -> None:
+def test_tc141_non_admin_cannot_remove_reported_content(
+    client: TestClient,
+    admin_client: TestClient,
+) -> None:
     bob = _signed_up(client, "bob141")
     photo_id = _upload_completed_photo(bob, "Bob's photo", "photo-141.jpg")
 
     carol = _signed_up(TestClient(app), "carol141")
-    maria = _signed_up(TestClient(app), "maria141_admin")
+    maria = admin_client
     dave = _signed_up(TestClient(app), "dave141")
 
     report_response = carol.post("/reports", json={"photoId": photo_id, "reason": "Harassment"})

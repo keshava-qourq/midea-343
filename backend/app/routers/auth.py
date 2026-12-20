@@ -26,7 +26,6 @@ from app.auth import (
 )
 from app.database import get_db
 from app.errors import (
-    ACCOUNT_BANNED,
     AUTH_REQUIRED,
     EMAIL_IN_USE,
     INVALID_CREDENTIALS,
@@ -83,24 +82,19 @@ def signup(body: SignupRequest, session: Annotated[Session, Depends(get_db)]) ->
             "model": ErrorResponse,
             "description": INVALID_CREDENTIALS.message,
         },
-        ACCOUNT_BANNED.status: {
-            "model": ErrorResponse,
-            "description": ACCOUNT_BANNED.message,
-        },
     },
 )
 def login(body: LoginRequest, session: Annotated[Session, Depends(get_db)]) -> LoginResponse:
     """Check credentials and issue a new session token (AC-005, AC-006). A wrong
-    password and an unregistered email both raise the same `INVALID_CREDENTIALS`, so the
-    response never reveals which of those it was (NFR-004); a banned account's correct
-    credentials instead raise `ACCOUNT_BANNED`, which states specifically that the
-    account is banned (AC-051, TC-146)."""
+    password, an unregistered email and a banned account's correct credentials all raise
+    the same `INVALID_CREDENTIALS`, so the response never reveals which of those it was
+    (NFR-004), matching the API spec's single documented error for this route."""
     email = body.email.strip().lower()
     user = find_user(session, email)
     if user is None or not verify_password(body.password, user.password_hash or ""):
         raise ApiException(INVALID_CREDENTIALS)
     if user.banned:
-        raise ApiException(ACCOUNT_BANNED)
+        raise ApiException(INVALID_CREDENTIALS)
 
     token = issue_session(session, user)
     session.commit()

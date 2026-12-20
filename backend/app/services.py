@@ -196,11 +196,14 @@ def validate_avatar_upload(content_type: str | None, data: bytes) -> str:
 def avatar_url(user: User) -> str | None:
     """The URL a caller's avatar is reachable at (AC-013), or None when they have never
     uploaded one, in which case the public profile shows a default placeholder instead
-    (AC-015)."""
-    if not user.avatar_key:
+    (AC-015).
+
+    The avatar-serving route (app/routers/profile.py get_avatar_image) looks the user
+    up only by username, so without one there is no URL this user's avatar could be
+    served at, even though `avatar_key` may be set."""
+    if not user.avatar_key or not user.username:
         return None
-    identifier = user.username or user.id
-    return f"/users/{identifier}/avatar/image"
+    return f"/users/{user.username}/avatar/image"
 
 
 DEFAULT_AVATAR_URL = "/static/avatars/default-placeholder.png"

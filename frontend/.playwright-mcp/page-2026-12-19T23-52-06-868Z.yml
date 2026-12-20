@@ -1,0 +1,50 @@
+- generic [ref=f2e3]:
+    - complementary [ref=f2e4]:
+        - paragraph [ref=f2e5]: midea-343
+        - navigation [ref=f2e6]:
+            - link "Sign in & sign up" [ref=f2e7] [cursor=pointer]:
+                - /url: /auth
+            - link "Home" [ref=f2e8] [cursor=pointer]:
+                - /url: ""
+            - link "Photo" [ref=f2e9] [cursor=pointer]:
+                - /url: /photo-detail
+            - link "Profile" [ref=f2e10] [cursor=pointer]:
+                - /url: /profile
+            - link "Explore & search" [ref=f2e11] [cursor=pointer]:
+                - /url: /explore
+            - link "Moderation queue" [ref=f2e12] [cursor=pointer]:
+                - /url: /admin-moderation
+    - main [ref=f2e13]:
+        - generic [ref=f2e14]:
+            - generic [ref=f2e15]:
+                - generic [ref=f2e16]:
+                    - heading "Home" [level=1] [ref=f2e17]
+                    - paragraph [ref=f2e18]: Photos from the people you follow, newest first.
+                - generic [ref=f2e19]:
+                    - button "Notifications 0" [ref=f2e21]:
+                        - text: Notifications
+                        - generic [ref=f2e25]: "0"
+                    - button "Log out" [ref=f2e27]
+            - generic [ref=f2e28]:
+                - generic [ref=f2e29]:
+                    - generic [ref=f2e30]:
+                        - heading "Your feed" [level=2] [ref=f2e31]
+                        - generic [ref=f2e32]: Newest first
+                    - paragraph [ref=f2e34]: Loading photos from the people you follow.
+                - complementary [ref=f2e51]:
+                    - generic [ref=f2e52]:
+                        - heading "Share a photo" [level=2] [ref=f2e53]
+                        - paragraph [ref=f2e54]: JPG or PNG, up to 5 MB. Location data is stripped before it is stored.
+                        - generic [ref=f2e56]:
+                            - generic [ref=f2e57]:
+                                - generic [ref=f2e58]: Photo file
+                                - button "Photo file" [ref=f2e59]
+                                - paragraph [ref=f2e60]: JPG or PNG, up to 5 MB.
+                            - generic [ref=f2e61]:
+                                - generic [ref=f2e62]: Caption
+                                - textbox "Caption" [ref=f2e63]
+                            - button "Share photo" [ref=f2e64]
+                    - generic [ref=f2e67]:
+                        - heading "Latest activity" [level=2] [ref=f2e68]
+                        - paragraph [ref=f2e69]: Loading notifications.
+                        - button "Open the tray" [ref=f2e70]

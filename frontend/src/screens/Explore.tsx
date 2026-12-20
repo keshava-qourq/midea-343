@@ -5,7 +5,6 @@ import { useNavigate as useRouterNavigate } from "react-router-dom";
 import * as UI from "@/lib/ui";
 import { Icons } from "@/lib/icons";
 import { brand } from "@/lib/brand";
-import { useNavigate } from "@/lib/navigate";
 import { api } from "@/api/client";
 import { mediaUrl } from "@/lib/api";
 
@@ -35,7 +34,6 @@ function rgba(hex, a) {
 }
 
 export default function Screen() {
-  const navigate = useNavigate();
   const routerNavigate = useRouterNavigate();
   const fg = brand.primaryColor;
   const muted = brand.neutralColor;
@@ -362,7 +360,9 @@ export default function Screen() {
                 <li key={u.username} style={{ borderTop: i > 0 ? "1px solid " + line : "none" }}>
                   <button
                     type="button"
-                    onClick={() => navigate("profile")}
+                    onClick={() =>
+                      routerNavigate("/profile?username=" + encodeURIComponent(u.username))
+                    }
                     className="md-row md-focus flex w-full items-center gap-3 p-4 text-left"
                     onMouseEnter={(e) => {
                       e.currentTarget.style.backgroundColor = rgba(accent, 0.05);
